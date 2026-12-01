@@ -10,7 +10,7 @@ import {
 import QuipInput from "./QuipInput";
 import ReadAloud from "./ReadAloud";
 import GameRulesToggle from "./GameRulesToggle";
-import GroupDetails from "./GroupDetails";
+import GroupDetails, { type GroupMember } from "./GroupDetails";
 import "./GameLanding.css";
 import { GAMES } from "../host/games";
 
@@ -33,6 +33,7 @@ export default function GameLanding() {
   const [connectionAttempt, setConnectionAttempt] = useState(0);
 
   const [session, setSession] = useState<SessionResponse | null>(null);
+  const [roster, setRoster] = useState<GroupMember[]>();
   const [playerPrompt, setPlayerPrompt] = useState<{
     round: number;
     prompt: string;
@@ -107,6 +108,10 @@ export default function GameLanding() {
         if (message.type === "kicked") {
           leaveGame();
           return;
+        }
+
+        if (message.type === "connected" || message.type === "players_updated") {
+          setRoster(message.players);
         }
 
         if (message.type === "player_prompt") {
@@ -374,6 +379,7 @@ export default function GameLanding() {
                   player_id: player.player_id,
                   name: player.hidden ? "Hidden player" : player.name,
                 }))}
+                roster={roster}
               />
             )}
             {waitingForGroup && <p role="status">Waiting for a group assignment.</p>}

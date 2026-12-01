@@ -45,7 +45,7 @@ export default function KeywordsPlayer() {
   const [actionError, setActionError] = useState("");
 
   // Keeps the screen live: the server pushes a fresh view whenever anyone in the group acts.
-  const { connectionStatus, error: socketError } = usePlayerSocket(sessionId, playerId, {
+  const { players, connectionStatus, error: socketError } = usePlayerSocket(sessionId, playerId, {
     initialName: state?.playerName,
     onMessage: (message) => {
       if (message.type === "keywords_state") {
@@ -194,7 +194,11 @@ export default function KeywordsPlayer() {
         />
       )}
       <GameRulesToggle gameId="keywords" />
-      <GroupDetails groupIndex={view.group_index} members={view.members} />
+      <GroupDetails
+        groupIndex={view.group_index}
+        members={view.members}
+        roster={players.length ? players : undefined}
+      />
       {showGroupTag && <p className="keywords__group-tag">{view.group_label} Group</p>}
       {screen}
 
