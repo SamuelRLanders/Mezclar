@@ -13,6 +13,7 @@ from backend.app.naming.generator import generate_unique_name, validate_name
 from backend.app.sessions.player import Player
 from backend.app.games.quiplash.prompts import QUIPLASH_PROMPTS
 from backend.app.games.keywords.game import KeywordsGame
+from backend.app.models.schemas import GameFeedback
 
 MAX_EVENT_LOG = 100
 
@@ -88,6 +89,7 @@ class Session:
         self.paused_remaining: float | None = None
 
         self.phase: str = "lobby"
+        self.feedback: dict[str, GameFeedback] = {}
 
         """
         Keywords game state: groups, roles, turns and votes. Set when a Keywords
