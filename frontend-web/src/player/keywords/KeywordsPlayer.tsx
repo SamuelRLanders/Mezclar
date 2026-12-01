@@ -12,6 +12,7 @@ import ReadAloud from "../ReadAloud";
 import GameRulesToggle from "../GameRulesToggle";
 import GroupDetails from "../GroupDetails";
 import WordScramble from "../WordScramble";
+import FeedbackForm from "../FeedbackForm";
 import GatheringPhase from "./GatheringPhase";
 import RevealPhase from "./RevealPhase";
 import RolePhase from "./RolePhase";
@@ -204,6 +205,7 @@ export default function KeywordsPlayer() {
       {showGroupTag && <p className="keywords__group-tag">{view.group_label} Group</p>}
       {screen}
       {view.phase === "voting" && view.has_submitted && <WordScramble />}
+      {view.game_finished && <FeedbackForm code={sessionId} playerId={playerId} />}
 
       {(actionError || socketError) && (
         <p role="alert" className="keywords__error">

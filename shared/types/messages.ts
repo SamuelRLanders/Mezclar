@@ -50,6 +50,11 @@ export interface SessionGroup {
   vote_counts: Record<string, number>;
 }
 
+export interface GameFeedback {
+  rating: number;
+  comment: string;
+}
+
 export interface SessionEvent {
   id: number;
   timestamp: string;
@@ -147,6 +152,7 @@ export interface KeywordsResult {
  */
 export interface KeywordsPlayerView {
   phase: KeywordsPhase;
+  game_finished: boolean;
   group_index: number;
   group_color: string;
   group_label: string;

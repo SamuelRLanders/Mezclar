@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { KeywordsPlayerView, SessionResponse } from "../../shared/types/messages";
+import type { GameFeedback, KeywordsPlayerView, SessionResponse } from "../../shared/types/messages";
 
 async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
   const players = ["Alex", "Sam", "Jo", "Lee"].map((name, index) => ({
@@ -21,7 +21,7 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
     eligible_count: players.length, submitted_player_ids: [],
   };
   const keywords: KeywordsPlayerView = {
-    phase: "voting", group_index: 0, group_color: "Red", group_label: "Red",
+    phase: "voting", game_finished: false, group_index: 0, group_color: "Red", group_label: "Red",
     single_group: true, members: players, ready_player_ids: [], role_seen_player_ids: [],
     is_faker: true, keyword: null, speaking_order: [], current_speaker_id: null,
     has_submitted: false, submitted_count: 0, result: null,
@@ -41,8 +41,19 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
     }
   });
   const submissions: string[] = [];
+  const feedback: GameFeedback[] = [];
   await page.route("**/api/session/TEST**", (route) => {
     const request = route.request();
+    if (request.url().endsWith("/feedback/p1")) {
+      if (request.method() === "POST") feedback.push(request.postDataJSON());
+      return route.fulfill({ json: { submitted: feedback.length > 0 } });
+    }
+    if (request.url().endsWith("/feedback")) {
+      if (request.headers()["x-host-token"] !== "host-test-token") {
+        return route.fulfill({ status: 403, json: { detail: "Only the host can control this game." } });
+      }
+      return route.fulfill({ json: feedback });
+    }
     if (request.url().endsWith("/submit-answer")) {
       const { answer } = request.postDataJSON();
       submissions.push(answer);
@@ -218,4 +229,39 @@ test("Keywords offers the scramble while answers are pending and closes it at re
   game.send({ type: "keywords_state", ...game.keywords });
   await expect(page.getByRole("heading", { name: "Players win!" })).toBeVisible();
   await expect(activity).toHaveCount(0);
+});
+
+test("a player submits feedback once and the host can reread it after refresh", async ({ page }) => {
+  const game = await mockGame(page, "quiplash");
+  game.session.phase = "finished";
+  await page.goto("/player/TEST/game");
+  await page.getByLabel("Rating (1–5)").selectOption("4");
+  await page.getByLabel("Comment (optional)").fill("Loved the prompts");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  await expect(page.getByText("Thanks for your feedback!")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Thanks for your feedback!")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send feedback" })).toHaveCount(0);
+
+  await page.goto("/host/game/TEST");
+  await page.getByRole("link", { name: "View feedback" }).click();
+  await expect(page).toHaveURL("/host/feedback/TEST");
+  await expect(page.getByText("4 out of 5")).toBeVisible();
+  await expect(page.getByText("Loved the prompts")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Loved the prompts")).toBeVisible();
+});
+
+test("Keywords feedback opens only when every group has finished", async ({ page }) => {
+  const game = await mockGame(page, "keywords");
+  game.keywords.phase = "reveal";
+  await page.goto("/player/TEST/keywords");
+  await expect(page.getByText("Connection: Connected")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Game feedback" })).toHaveCount(0);
+
+  game.keywords.game_finished = true;
+  game.send({ type: "keywords_state", ...game.keywords });
+  await page.getByLabel("Rating (1–5)").selectOption("5");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  await expect(page.getByText("Thanks for your feedback!")).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { returnToLobby } from "../api/client";
 import "./CompletedGameActions.css";
 
@@ -22,6 +22,7 @@ export default function CompletedGameActions({ code }: { code: string }) {
 
   return (
     <div className="completed-game-actions">
+      <Link to={`/host/feedback/${code}`}>View feedback</Link>
       <button
         type="button"
         disabled={resetting}

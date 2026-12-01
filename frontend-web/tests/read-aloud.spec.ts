@@ -72,7 +72,7 @@ async function setup(page: Page, options = { enabled: true, unsupported: false, 
     event_log: [], leaderboard: [], submitted_count: 0, eligible_count: 2, submitted_player_ids: [],
   };
   const keywords: KeywordsPlayerView = {
-    phase: "gathering", group_index: 0, group_color: "Blue", group_label: "Blue",
+    phase: "gathering", game_finished: false, group_index: 0, group_color: "Blue", group_label: "Blue",
     single_group: false, members: players, ready_player_ids: [], role_seen_player_ids: [],
     is_faker: false, keyword: "Pineapple", speaking_order: ["p1", "p2"],
     current_speaker_id: "p1", has_submitted: false, submitted_count: 0, result: null,

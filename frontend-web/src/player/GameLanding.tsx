@@ -12,6 +12,7 @@ import ReadAloud from "./ReadAloud";
 import GameRulesToggle from "./GameRulesToggle";
 import GroupDetails, { type GroupMember } from "./GroupDetails";
 import WordScramble from "./WordScramble";
+import FeedbackForm from "./FeedbackForm";
 import "./GameLanding.css";
 import { GAMES } from "../host/games";
 
@@ -661,6 +662,8 @@ export default function GameLanding() {
                     finished.
                   </p>
                 </div>
+
+                {sessionId && playerId && <FeedbackForm code={sessionId} playerId={playerId} />}
 
                 <section className="game__leaderboard">
                   <div className="game__section-heading">
