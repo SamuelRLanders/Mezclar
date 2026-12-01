@@ -34,12 +34,26 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
       type: "connected", player_id: "p1", name: "Alex", game_id: gameId, players: session.players,
     }));
   });
-  await page.route("**/api/session/TEST**", (route) =>
-    route.fulfill({ json: gameId === "keywords" ? keywords : session }),
-  );
+  const submissions: string[] = [];
+  await page.route("**/api/session/TEST**", (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/submit-answer")) {
+      const { answer } = request.postDataJSON();
+      submissions.push(answer);
+      session.submitted_player_ids = ["p1"];
+      session.submitted_count = 1;
+      session.groups[0].answers.p1 = answer;
+    }
+    if (request.url().endsWith("/keywords/submit")) {
+      submissions.push(request.postDataJSON().text);
+      keywords.has_submitted = true;
+      keywords.submitted_count = 1;
+    }
+    return route.fulfill({ json: gameId === "keywords" ? keywords : session });
+  });
 
   return {
-    session, keywords,
+    session, keywords, submissions,
     send: (message: object) => socket.send(JSON.stringify(message)),
   };
 }
@@ -89,4 +103,77 @@ test("Keywords shows its assigned group and reflects the live roster", async ({ 
   await expect(group).toContainText("Alex, Jo, Lee");
   await page.reload();
   await expect(group).toContainText("Alex, Jo, Lee");
+});
+
+test("Quiplash offers the scramble after submission and closes it for voting", async ({ page }) => {
+  const game = await mockGame(page, "quiplash");
+  await page.goto("/player/TEST/game");
+  const activity = page.getByText("Play word scramble", { exact: true });
+  const quip = page.getByRole("textbox", { name: "Your quip" });
+  await expect(quip).toBeVisible();
+  await expect(activity).toHaveCount(0);
+
+  await quip.fill("A lizard that tells jokes");
+  await page.getByRole("button", { name: "Submit quip" }).click();
+  await expect(page.getByText("Response received", { exact: true })).toBeVisible();
+  await activity.click();
+  const guess = page.getByRole("textbox", { name: "Unscramble NETPAL" });
+  await guess.fill("comet");
+  await guess.press("Enter");
+  await expect(page.getByText("Try again.", { exact: true })).toBeVisible();
+  await guess.fill("Planet");
+  await guess.press("Enter");
+  await expect(page.getByText("Correct!", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next word" }).click();
+  await expect(page.getByRole("textbox", { name: "Unscramble DENGAR" })).toBeVisible();
+  expect(game.submissions).toEqual(["A lizard that tells jokes"]);
+  expect(game.session.submitted_count).toBe(1);
+  expect(game.session.scores).toEqual({ p1: 0 });
+
+  await page.reload();
+  await expect(quip).toHaveValue("A lizard that tells jokes");
+  await activity.click();
+  await expect(guess).toBeVisible();
+  game.session.phase = "voting";
+  game.send({ type: "voting_started", current_round: 1, groups: [{
+    group_index: 1, prompt: "Name a strange hobby.",
+    answers: [{ player_id: "p3", answer: "Competitive napping" }],
+  }] });
+  await expect(page.getByRole("button", { name: "A Competitive napping" })).toBeVisible();
+  await expect(activity).toHaveCount(0);
+
+  game.session.phase = "answering";
+  game.session.current_round = 2;
+  game.session.submitted_player_ids = [];
+  game.send({ type: "round_updated" });
+  await expect(quip).toBeEnabled();
+  await expect(activity).toHaveCount(0);
+});
+
+test("Keywords offers the scramble while answers are pending and closes it at reveal", async ({ page }) => {
+  const game = await mockGame(page, "keywords");
+  await page.goto("/player/TEST/keywords");
+  const activity = page.getByText("Play word scramble", { exact: true });
+  const answer = page.getByRole("textbox", { name: "Your guess at the keyword" });
+  await expect(answer).toBeVisible();
+  await expect(activity).toHaveCount(0);
+
+  await answer.fill("Pineapple");
+  await page.getByRole("button", { name: "Lock in answer" }).click();
+  await expect(page.getByText("1/4 answered")).toBeVisible();
+  await expect(activity).toBeVisible();
+  await page.reload();
+  await activity.click();
+  await expect(page.getByRole("textbox", { name: "Unscramble NETPAL" })).toBeVisible();
+  expect(game.submissions).toEqual(["Pineapple"]);
+
+  game.keywords.phase = "reveal";
+  game.keywords.result = {
+    winner: "players", faker_id: "p1", faker_name: "Alex", keyword: "Telescope",
+    faker_guess: "Pineapple", faker_caught: true, faker_guessed_keyword: false,
+    vote_counts: { p1: 3 },
+  };
+  game.send({ type: "keywords_state", ...game.keywords });
+  await expect(page.getByRole("heading", { name: "Players win!" })).toBeVisible();
+  await expect(activity).toHaveCount(0);
 });

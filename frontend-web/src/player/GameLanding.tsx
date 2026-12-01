@@ -11,6 +11,7 @@ import QuipInput from "./QuipInput";
 import ReadAloud from "./ReadAloud";
 import GameRulesToggle from "./GameRulesToggle";
 import GroupDetails, { type GroupMember } from "./GroupDetails";
+import WordScramble from "./WordScramble";
 import "./GameLanding.css";
 import { GAMES } from "../host/games";
 
@@ -447,6 +448,7 @@ export default function GameLanding() {
                         : undefined}
                       onSubmitted={() => setSubmittedRound(session.current_round)}
                     />
+                    {responseReceived && <WordScramble key={session.current_round} />}
                   </div>
                 )}
 
