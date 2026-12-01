@@ -9,6 +9,7 @@ import {
   type SessionEvent,
   type SessionResponse,
   startRoundTimer,
+  downloadPlayerInfo,
 } from "../api/client";
 import "./HostGameView.css";
 import { GAMES } from "./games";
@@ -32,6 +33,9 @@ export default function HostGameView() {
   const controlsBusy = isControlling || isStartingTimer || isAdvancing || !hasHostAccess;
 
   const [kickError, setKickError] = useState("");
+
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
 
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(
     null,
@@ -170,6 +174,25 @@ export default function HostGameView() {
           ? error.message
           : "Could not kick that player.",
       );
+    }
+  }
+
+  async function handleDownloadPlayerInfo() {
+    if (!code || isDownloading || !hasHostAccess) return;
+
+    setIsDownloading(true);
+    setDownloadError("");
+
+    try {
+      await downloadPlayerInfo(code);
+    } catch (error) {
+      setDownloadError(
+        error instanceof Error
+          ? error.message
+          : "Unable to download player information.",
+      );
+    } finally {
+      setIsDownloading(false);
     }
   }
 
@@ -767,6 +790,36 @@ export default function HostGameView() {
                   {renderStandings(false)}
                 </section>
               </>
+            )}
+            
+            {session.settings.allow_player_info_export && (
+              <section className="host-game__panel">
+                <div className="host-game__section-heading">
+                  <div>
+                    <span className="host-game__eyebrow">PLAYER INFORMATION</span>
+                    <h2>Contact information</h2>
+                  </div>
+                </div>
+
+                <p className="host-game__description">
+                  Download contact details for players who chose to share them.
+                </p>
+
+                {downloadError && (
+                  <p className="host-game__error" role="alert">
+                    {downloadError}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  className="host-game__primary-button"
+                  onClick={handleDownloadPlayerInfo}
+                  disabled={isDownloading || !hasHostAccess}
+                >
+                  {isDownloading ? "Preparing CSV..." : "Download player information"}
+                </button>
+              </section>
             )}
 
             <section className="host-game__panel">

@@ -50,6 +50,15 @@ export interface SessionGroup {
   vote_counts: Record<string, number>;
 }
 
+export interface DraftGroupsResponse {
+  groups: string[][];
+}
+
+export interface MovePlayerGroupRequest {
+  player_id: string;
+  group_index: number;
+}
+
 export interface SessionEvent {
   id: number;
   timestamp: string;
@@ -74,6 +83,10 @@ export interface SessionResponse {
   settings: {
     gameId?: string;
     options?: Record<string, boolean>;
+    allow_player_info_export?: boolean;
+    group_size?: number;
+    auto_grouping?: boolean;
+    group_assignment?: "random" | "manual";
   };
   player_count: number;
   players: SessionPlayer[];
@@ -105,6 +118,8 @@ export interface SessionResponse {
   submitted_count: number;
   eligible_count: number;
   submitted_player_ids: string[];
+  draft_groups: string[][];
+  allow_player_info_export?: boolean;
 }
 
 export interface KickPlayerRequest {

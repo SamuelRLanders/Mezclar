@@ -52,6 +52,9 @@ class Session:
         # Round number -> list of groups -> player IDs.
         self.round_groups: dict[int, list[list[str]]] = {}
 
+        # Host-managed group assignments before the game starts.
+        self.draft_groups: list[list[str]] = []
+
         # Answers grouped by round and prompt-group index.
         # Round -> group index -> player ID -> answer.
         self.group_answers: dict[int, dict[int, dict[str, str]]] = {}
@@ -142,6 +145,12 @@ class Session:
         name = self.assign_name(requested_name)
         player = Player(player_id, name, device_token)
         self.players[player_id] = player
+
+        # Keep an existing manual grouping updated when someone joins.
+        if self.draft_groups:
+            smallest_group = min(self.draft_groups, key=len)
+            smallest_group.append(player_id)
+
         return player
 
     def is_banned(self, player_id: str, device_token: str | None) -> bool:
@@ -153,9 +162,85 @@ class Session:
         if player_id in self.players:
             player = self.players.pop(player_id)
             self.remove_used_name(player.name)
+
         if player_id in self.waiting_players:
             self.waiting_players.remove(player_id)
+
         self.disconnected_players.discard(player_id)
+
+        # Remove the player from their lobby assignment.
+        for group in self.draft_groups:
+            if player_id in group:
+                group.remove(player_id)
+
+    def initialize_draft_groups(self) -> list[list[str]]:
+        """Create balanced lobby groups for manual assignment."""
+        player_ids = list(self.players.keys())
+        player_count = len(player_ids)
+
+        if player_count < 2:
+            raise ValueError("At least two players are needed to form groups.")
+
+        group_size = self.settings.get("group_size", 2)
+
+        if isinstance(group_size, bool) or not isinstance(group_size, int):
+            raise ValueError("Group size must be an integer.")
+
+        if not 2 <= group_size <= 60:
+            raise ValueError("Group size must be between 2 and 60.")
+
+        max_groups_by_players = player_count // 2
+        max_groups_by_prompts = len(QUIPLASH_PROMPTS) // self.total_rounds
+        preferred_group_count = ceil(player_count / group_size)
+
+        group_count = min(
+            preferred_group_count,
+            max_groups_by_players,
+            max_groups_by_prompts,
+        )
+
+        self.draft_groups = [[] for _ in range(group_count)]
+
+        random.shuffle(player_ids)
+
+        for index, player_id in enumerate(player_ids):
+            self.draft_groups[index % group_count].append(player_id)
+
+        return self.draft_groups
+
+
+    def move_player_to_draft_group(
+        self,
+        player_id: str,
+        group_index: int,
+    ) -> list[list[str]]:
+        """Move a player to another lobby group."""
+        if player_id not in self.players:
+            raise ValueError("Player not found.")
+
+        if not 0 <= group_index < len(self.draft_groups):
+            raise ValueError("Invalid group.")
+
+        source_group = next(
+            (group for group in self.draft_groups if player_id in group),
+            None,
+        )
+
+        if source_group is None:
+            raise ValueError("Player is not assigned to a group.")
+
+        target_group = self.draft_groups[group_index]
+
+        if source_group is target_group:
+            return self.draft_groups
+
+        if len(source_group) <= 2:
+            raise ValueError("Each group must have at least two players.")
+
+        source_group.remove(player_id)
+        target_group.append(player_id)
+
+        return self.draft_groups
 
     def get_player(self, player_id: str) -> Player | None:
         return self.players.get(player_id)
@@ -475,7 +560,8 @@ class Session:
         elif self.game_id == "keywords":
             # Snapshot each player's name; the game uses them to match typed votes.
             self.keywords = KeywordsGame.start(
-                {player_id: player.name for player_id, player in self.players.items()}
+                {player_id: player.name for player_id, player in self.players.items()},
+                group_size=self.settings.get("group_size", 5),
             )
             # Keywords has no rounds; each group moves through its own phases instead.
             self.phase = "playing"
@@ -611,15 +697,24 @@ class Session:
         if self.total_rounds > 5:
             raise ValueError("A maximum of five rounds is supported.")
 
-        # Calculate the maximum feasible number of groups.
+        # Use the host's preferred group size.
+        group_size = self.settings.get("group_size", 2)
+
+        if isinstance(group_size, bool) or not isinstance(group_size, int):
+            raise ValueError("Group size must be an integer.")
+
+        if not 2 <= group_size <= 60:
+            raise ValueError("Group size must be between 2 and 60.")
+
         max_groups_by_players = player_count // 2
         max_groups_by_prompts = len(QUIPLASH_PROMPTS) // self.total_rounds
+        preferred_group_count = ceil(player_count / group_size)
 
         if max_groups_by_prompts < 1:
             raise ValueError("Not enough unique prompts for the selected rounds.")
 
-        # Favor groups of two while respecting prompt availability.
         group_count = min(
+            preferred_group_count,
             max_groups_by_players,
             max_groups_by_prompts,
         )
@@ -627,7 +722,39 @@ class Session:
         groups_by_round: dict[int, list[list[str]]] = {}
         previous_pairings: dict[tuple[str, str], int] = {}
 
-        for round_number in range(1, self.total_rounds + 1):
+        # Use the host's assignments for the first round when manual grouping is enabled.
+        start_round = 1
+
+        if self.settings.get("group_assignment", "random") == "manual":
+            manual_groups = [group.copy() for group in self.draft_groups]
+            assigned_players = [
+                player_id
+                for group in manual_groups
+                for player_id in group
+            ]
+
+            if (
+                len(manual_groups) != group_count
+                or any(len(group) < 2 for group in manual_groups)
+                or len(assigned_players) != player_count
+                or set(assigned_players) != set(player_ids)
+            ):
+                raise ValueError("Manual group assignments are invalid.")
+
+            groups_by_round[1] = manual_groups
+
+            # Record Round 1 pairings so later rounds avoid repeating them.
+            for group in manual_groups:
+                for i, player_a in enumerate(group):
+                    for player_b in group[i + 1:]:
+                        pairing = tuple(sorted((player_a, player_b)))
+                        previous_pairings[pairing] = (
+                            previous_pairings.get(pairing, 0) + 1
+                        )
+
+            start_round = 2
+
+        for round_number in range(start_round, self.total_rounds + 1):
             best_groups = None
             best_score = float("inf")
 

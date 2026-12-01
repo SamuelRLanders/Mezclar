@@ -27,6 +27,12 @@ export default function CreateGame() {
   const [filters, setFilters] = useState<GameFilters>(emptyFilters);
   const [password, setPassword] = useState("");
 
+  const [allowPlayerInfoExport, setAllowPlayerInfoExport] = useState(false);
+
+  const [groupSize, setGroupSize] = useState(5);
+  const [autoGrouping, setAutoGrouping] = useState(true);
+  const [groupAssignment, setGroupAssignment] = useState<"random" | "manual">("random");
+
   const passwordRequired = options["requiresPassword"] ?? false;
 
   // Looked up against the full catalog, not the filtered list: filtering is a
@@ -60,7 +66,15 @@ export default function CreateGame() {
           settings: {
             gameId: selectedGame.id,
             options,
+            allow_player_info_export: allowPlayerInfoExport,
             ...(selectedGame.id === "quiplash" ? { rounds } : {}),
+            ...(["quiplash", "keywords"].includes(selectedGame.id)
+              ? {
+                  group_size: groupSize,
+                  auto_grouping: autoGrouping,
+                  group_assignment: groupAssignment,
+                }
+              : {}),
           },
           password: password.trim() || null
         }),
@@ -117,6 +131,32 @@ export default function CreateGame() {
             maxLength={40}
             autoComplete="name"
           />
+        </section>
+
+        <section className="create__section" aria-labelledby="sharing-heading">
+          <h2 className="create__heading" id="sharing-heading">
+            Player information
+          </h2>
+
+          <label className="option">
+            <span className="option__text">
+              <span className="option__label">
+                Allow contact information sharing
+              </span>
+              <span className="option__description">
+                Let players choose whether to share their name and email address
+                with you. Sharing is optional for each player.
+              </span>
+            </span>
+
+            <input
+              className="option__input"
+              type="checkbox"
+              checked={allowPlayerInfoExport}
+              onChange={(event) => setAllowPlayerInfoExport(event.target.checked)}
+            />
+            <span className="option__switch" aria-hidden="true" />
+          </label>
         </section>
 
         <section className="create__section" aria-labelledby="game-heading">
@@ -222,6 +262,58 @@ export default function CreateGame() {
 
             <p className="create__hint">
               Players will be regrouped between rounds.
+            </p>
+          </section>
+        )}
+
+        {(selectedGame?.id === "quiplash" || selectedGame?.id === "keywords") && (
+          <section className="create__section" aria-labelledby="grouping-heading">
+            <h2 className="create__heading" id="grouping-heading">
+              Group settings
+            </h2>
+
+            <label htmlFor="group-size">Players per group</label>
+            <input
+              id="group-size"
+              className="create__name"
+              type="number"
+              min={2}
+              max={60}
+              value={groupSize}
+              onChange={(event) => setGroupSize(Number(event.target.value))}
+            />
+
+            <label className="option">
+              <span className="option__text">
+                <span className="option__label">Automatic grouping</span>
+                <span className="option__description">
+                  Generate groups automatically when the game starts.
+                </span>
+              </span>
+              <input
+                className="option__input"
+                type="checkbox"
+                checked={autoGrouping}
+                onChange={(event) => setAutoGrouping(event.target.checked)}
+              />
+              <span className="option__switch" aria-hidden="true" />
+            </label>
+
+            <label htmlFor="group-assignment">Assignment method</label>
+            <select
+              id="group-assignment"
+              className="create__name"
+              value={groupAssignment}
+              onChange={(event) =>
+                setGroupAssignment(event.target.value as "random" | "manual")
+              }
+            >
+              <option value="random">Random assignment</option>
+              <option value="manual">Manual assignment</option>
+            </select>
+
+            <p className="create__hint">
+              Groups will be balanced as evenly as possible.
             </p>
           </section>
         )}
