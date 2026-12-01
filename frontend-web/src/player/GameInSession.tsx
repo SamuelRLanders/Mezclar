@@ -99,7 +99,7 @@ export default function GameInSession() {
           {sessionId}
         </h2>
 
-        <h2>Waiting for a good moment to insert you into the game...</h2>
+        <h2>Waiting for a group assignment</h2>
 
         <p style={{ color: "var(--text-muted)" }}>
           Read the rules while you wait.

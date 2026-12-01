@@ -10,6 +10,7 @@ import {
 import { usePlayerSocket } from "../usePlayerSocket";
 import ReadAloud from "../ReadAloud";
 import GameRulesToggle from "../GameRulesToggle";
+import GroupDetails from "../GroupDetails";
 import GatheringPhase from "./GatheringPhase";
 import RevealPhase from "./RevealPhase";
 import RolePhase from "./RolePhase";
@@ -193,6 +194,7 @@ export default function KeywordsPlayer() {
         />
       )}
       <GameRulesToggle gameId="keywords" />
+      <GroupDetails groupIndex={view.group_index} members={view.members} />
       {showGroupTag && <p className="keywords__group-tag">{view.group_label} Group</p>}
       {screen}
 

@@ -10,6 +10,7 @@ import {
 import QuipInput from "./QuipInput";
 import ReadAloud from "./ReadAloud";
 import GameRulesToggle from "./GameRulesToggle";
+import GroupDetails from "./GroupDetails";
 import "./GameLanding.css";
 import { GAMES } from "../host/games";
 
@@ -267,6 +268,10 @@ export default function GameLanding() {
   const isFinished = session?.phase === "finished";
   const isVoting = session?.phase === "voting";
   const isAnswering = session?.phase === "answering";
+  const playerGroup = session?.groups.find((group) =>
+    group.players.some((player) => player.player_id === playerId),
+  );
+  const waitingForGroup = session?.game_id === "quiplash" && !isFinished && !playerGroup;
 
   const prompt =
     playerPrompt && playerPrompt.round === session?.current_round
@@ -284,6 +289,8 @@ export default function GameLanding() {
     readAloudText = "Loading your game. Please wait.";
   } else if (error) {
     readAloudText = error;
+  } else if (waitingForGroup) {
+    readAloudText = "Waiting for a group assignment.";
   } else if (isFinished) {
     readAloudText = "Game over! Review the leaderboard and round recap for the final results.";
   } else if (isAnswering && session) {
@@ -360,11 +367,21 @@ export default function GameLanding() {
 
         {!loading && !error && session && (
           <>
+            {!isFinished && playerGroup && (
+              <GroupDetails
+                groupIndex={playerGroup.group_index}
+                members={playerGroup.players.map((player) => ({
+                  player_id: player.player_id,
+                  name: player.hidden ? "Hidden player" : player.name,
+                }))}
+              />
+            )}
+            {waitingForGroup && <p role="status">Waiting for a group assignment.</p>}
               {session.game_paused && <p role="status">Paused</p>}
               {isVoting && playerId && session.submitted_player_ids.includes(playerId) && (
                 <p role="status">Response received</p>
               )}
-            {isAnswering && (
+            {isAnswering && !waitingForGroup && (
               <section className="game__play">
                 <div className="game__intro">
                   <span className="game__eyebrow">YOUR MOMENT TO SHINE</span>
@@ -433,7 +450,7 @@ export default function GameLanding() {
               </section>
             )}
 
-            {isVoting && (
+            {isVoting && !waitingForGroup && (
               <section className="game__play">
                 <div className="game__intro">
                   <span className="game__eyebrow">THE CROWD DECIDES</span>
