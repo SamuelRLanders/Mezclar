@@ -30,6 +30,7 @@ interface ConnectedMessage {
   ready: boolean;
   game_id: string;
   players: LobbyPlayer[];
+  game_started?: boolean;
 }
 
 interface PlayersUpdatedMessage {
@@ -40,6 +41,7 @@ interface PlayersUpdatedMessage {
 interface PlayerSocketOptions {
   initialName?: string;
   initialGameId?: string;
+  returnToLobby?: boolean;
   onGameStarted?: (message: GameStartedMessage, playerName: string) => void;
   onRoundJoined?: (message: RoundJoinedMessage, playerName: string) => void;
   // Called with every message, so a game page can listen for its own message types.
@@ -54,7 +56,7 @@ interface PlayerSocketOptions {
 export function usePlayerSocket(
   sessionId: string | undefined,
   playerId: string | null,
-  { initialName, initialGameId, onGameStarted, onRoundJoined, onMessage }: PlayerSocketOptions = {},
+  { initialName, initialGameId, returnToLobby, onGameStarted, onRoundJoined, onMessage }: PlayerSocketOptions = {},
 ) {
   const navigate = useNavigate();
 
@@ -111,12 +113,21 @@ export function usePlayerSocket(
 
         if (message.type === "connected") {
           const connectedMessage = message as ConnectedMessage;
+          if (returnToLobby && connectedMessage.game_started === false) {
+            navigate(`/player/${sessionId}`, { replace: true });
+            return;
+          }
 
           connectedName = connectedMessage.name;
           setPlayerName(connectedMessage.name);
           setReady(connectedMessage.ready);
           setGameId(connectedMessage.game_id);
           setPlayers(connectedMessage.players);
+        }
+        if (message.type === "lobby_reset") {
+          setReady(false);
+          if (returnToLobby) navigate(`/player/${sessionId}`, { replace: true });
+          return;
         }
         if (message.type === "players_updated") {
           const playersUpdatedMessage =
@@ -184,7 +195,7 @@ export function usePlayerSocket(
       }
       navigate("/", { replace: true, state: { notice } });
     }
-  }, [navigate, playerId, initialName, sessionId, connectionAttempt]);
+  }, [navigate, playerId, initialName, sessionId, connectionAttempt, returnToLobby]);
 
   return {
     playerName,

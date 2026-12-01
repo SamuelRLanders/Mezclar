@@ -63,6 +63,13 @@ export async function getSession(code: string): Promise<SessionResponse> {
   return apiResponse(await fetch("/api/session/" + code));
 }
 
+export async function returnToLobby(code: string): Promise<void> {
+  await apiResponse(await fetch(`/api/session/${code}/return-to-lobby`, {
+    method: "POST",
+    headers: { "X-Host-Token": sessionStorage.getItem("mezclar-host:" + code) ?? "" },
+  }));
+}
+
 const DEVICE_TOKEN_KEY = "mezclar-device";
 
 // One token per browser, kept across tabs and visits so a kick sticks to the device.

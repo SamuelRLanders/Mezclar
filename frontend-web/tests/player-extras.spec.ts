@@ -26,13 +26,19 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
     is_faker: true, keyword: null, speaking_order: [], current_speaker_id: null,
     has_submitted: false, submitted_count: 0, result: null,
   };
-  await page.addInitScript(() => sessionStorage.setItem("mezclar-player:TEST", "p1"));
+  await page.addInitScript(() => {
+    sessionStorage.setItem("mezclar-player:TEST", "p1");
+    sessionStorage.setItem("mezclar-host:TEST", "host-test-token");
+  });
   let socket: WebSocketRoute;
   await page.routeWebSocket("**/ws/session/**", (connection) => {
     socket = connection;
-    connection.send(JSON.stringify({
-      type: "connected", player_id: "p1", name: "Alex", game_id: gameId, players: session.players,
-    }));
+    if (connection.url().includes("/player/")) {
+      connection.send(JSON.stringify({
+        type: "connected", player_id: "p1", name: "Alex", game_id: gameId,
+        game_started: session.game_started, ready: session.players[0].ready, players: session.players,
+      }));
+    }
   });
   const submissions: string[] = [];
   await page.route("**/api/session/TEST**", (route) => {
@@ -49,7 +55,16 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
       keywords.has_submitted = true;
       keywords.submitted_count = 1;
     }
-    return route.fulfill({ json: gameId === "keywords" ? keywords : session });
+    if (request.url().endsWith("/return-to-lobby")) {
+      expect(request.headers()["x-host-token"]).toBe("host-test-token");
+      session.game_started = false;
+      session.phase = "lobby";
+      session.players.forEach((player) => { player.ready = false; });
+    }
+    if (request.url().endsWith("/keywords/host-state")) {
+      return route.fulfill({ json: { finished: session.phase === "finished", groups: [] } });
+    }
+    return route.fulfill({ json: request.url().includes("/keywords/") ? keywords : session });
   });
 
   return {
@@ -79,6 +94,33 @@ test("Quiplash updates the group after a kick and a new assignment", async ({ pa
   await page.reload();
   await expect(nextGroup).toContainText("Alex, Jo");
 });
+
+for (const gameId of ["quiplash", "keywords"] as const) {
+  test(`${gameId} host can return to the same lobby after finishing`, async ({ page }) => {
+    const game = await mockGame(page, gameId);
+    game.session.phase = "finished";
+    await page.goto(gameId === "keywords" ? "/host/keywords/TEST" : "/host/game/TEST");
+    await page.getByRole("button", { name: "Return to lobby" }).click();
+    await expect(page).toHaveURL("/host/lobby/TEST");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Start Game" })).toBeEnabled();
+    await expect(page.getByText("0 of 4 players ready")).toBeVisible();
+  });
+
+  test(`${gameId} player returns to the lobby on a reset event`, async ({ page }) => {
+    const game = await mockGame(page, gameId);
+    const gamePath = gameId === "keywords" ? "/player/TEST/keywords" : "/player/TEST/game";
+    await page.goto(gamePath);
+    await expect(page.getByRole("region", { name: "Group 1" })).toBeVisible();
+    game.session.game_started = false;
+    game.session.phase = "lobby";
+    game.session.players[0].ready = false;
+    game.send({ type: "lobby_reset" });
+    await expect(page).toHaveURL("/player/TEST");
+    await page.goto(gamePath);
+    await expect(page).toHaveURL("/player/TEST");
+  });
+}
 
 test("a waiting player sees their group once a round admits them", async ({ page }) => {
   const game = await mockGame(page, "quiplash");

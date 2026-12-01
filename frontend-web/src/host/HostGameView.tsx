@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   controlGame,
   getSession,
@@ -12,9 +12,11 @@ import {
 } from "../api/client";
 import "./HostGameView.css";
 import { GAMES } from "./games";
+import CompletedGameActions from "./CompletedGameActions";
 
 export default function HostGameView() {
   const { code } = useParams<{ code: string }>();
+  const navigate = useNavigate();
 
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [error, setError] = useState("");
@@ -51,6 +53,10 @@ export default function HostGameView() {
         const data = await getSession(code!);
 
         if (isMounted) {
+          if (!data.game_started) {
+            navigate(`/host/lobby/${code}`, { replace: true });
+            return;
+          }
           setSession(data);
           setError("");
         }
@@ -77,7 +83,13 @@ export default function HostGameView() {
     function connect() {
       websocket = new WebSocket(hostSocketUrl(code!));
       websocket.onopen = () => { void loadSession(); };
-      websocket.onmessage = () => { void loadSession(); };
+      websocket.onmessage = (event) => {
+        if (JSON.parse(event.data).type === "lobby_reset") {
+          navigate(`/host/lobby/${code}`, { replace: true });
+        } else {
+          void loadSession();
+        }
+      };
       websocket.onclose = () => {
         if (isMounted) reconnectTimeout = window.setTimeout(connect, 1000);
       };
@@ -90,7 +102,7 @@ export default function HostGameView() {
       window.clearTimeout(reconnectTimeout);
       websocket.close();
     };
-  }, [code]);
+  }, [code, navigate]);
 
   async function handleAdvanceRound() {
     if (!code || !session || controlsBusy) {
@@ -285,9 +297,9 @@ export default function HostGameView() {
     <main className="host-game">
       <div className="host-game__inner">
         <header className="host-game__header">
-          <Link to={`/host/lobby/${code}`} className="host-game__back">
+          {!isFinished && <Link to={`/host/lobby/${code}`} className="host-game__back">
             <span aria-hidden="true">←</span> Back to lobby
-          </Link>
+          </Link>}
 
           <div className="host-game__brand">
             <span className="host-game__brand-mark" aria-hidden="true">
@@ -332,6 +344,7 @@ export default function HostGameView() {
               ? `${GAMES.find((game) => game.id === session?.game_id)?.name ?? session?.game_id} has ended. Review the final standings and round results below.`
               : "Keep an eye on the action, manage the timer, and move the game forward."}
           </p>
+          {isFinished && code && hasHostAccess && <CompletedGameActions code={code} />}
         </section>
 
         {loading && (

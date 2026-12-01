@@ -75,14 +75,21 @@ export default function GameLanding() {
     }
 
     getSession(sessionId)
-      .then((data) => { setSession(data); setError(""); })
+      .then((data) => {
+        if (!data.game_started) {
+          navigate(`/player/${sessionId}`, { replace: true });
+          return;
+        }
+        setSession(data);
+        setError("");
+      })
       .catch((error: unknown) => {
         setError(
           error instanceof Error ? error.message : "Could not load the game.",
         );
       })
       .finally(() => setLoading(false));
-  }, [sessionId, connectionAttempt]);
+  }, [sessionId, connectionAttempt, navigate]);
 
   useEffect(() => {
     if (!sessionId || !playerId) {
@@ -105,6 +112,11 @@ export default function GameLanding() {
     websocket.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
+
+        if (message.type === "lobby_reset") {
+          navigate(`/player/${sessionId}`, { replace: true });
+          return;
+        }
 
         if (message.type === "kicked") {
           leaveGame();

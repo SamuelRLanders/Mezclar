@@ -30,6 +30,7 @@ export default function GameInSession() {
     usePlayerSocket(sessionId, playerId, {
       initialName: state?.playerName,
       initialGameId: state?.gameId,
+      returnToLobby: true,
       onRoundJoined: (_message, connectedName) => {
         navigate(`/player/${sessionId}/game`, {
           state: {

@@ -48,6 +48,7 @@ export default function KeywordsPlayer() {
   // Keeps the screen live: the server pushes a fresh view whenever anyone in the group acts.
   const { players, connectionStatus, error: socketError } = usePlayerSocket(sessionId, playerId, {
     initialName: state?.playerName,
+    returnToLobby: true,
     onMessage: (message) => {
       if (message.type === "keywords_state") {
         // The message is the view plus a "type" field, which the view simply ignores.
