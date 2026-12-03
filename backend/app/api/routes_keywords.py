@@ -37,7 +37,8 @@ async def broadcast_group(session: Session, group: KeywordsGroup) -> None:
     Send every member of the group their own updated view, then ping the host.
     Each player gets a different message, because each view hides different secrets.
     """
-    for player_id in group.player_ids:
+    player_ids = session.players if session.phase == "finished" else group.player_ids
+    for player_id in player_ids:
         await send_keywords_state(session, player_id)
 
     # The host page refetches the full host view when it gets any message.

@@ -13,6 +13,7 @@ from backend.app.naming.generator import generate_unique_name, validate_name
 from backend.app.sessions.player import Player
 from backend.app.games.quiplash.prompts import QUIPLASH_PROMPTS
 from backend.app.games.keywords.game import KeywordsGame
+from backend.app.models.schemas import GameFeedback
 
 MAX_EVENT_LOG = 100
 
@@ -38,6 +39,20 @@ class Session:
         self.game_id: str | None = None
         self.minimum_players: int | None = None
         self.maximum_players: int | None = None
+
+        # Recent events shown in the host's game log.
+        self.event_log: list[dict] = []
+        self._next_event_id: int = 1
+
+        # Players whose disconnect was logged, so their reconnect can be logged too.
+        self.disconnected_players: set[str] = set()
+
+        # Kicked players are banned by device token and by player ID; checked on every join.
+        self.banned_tokens: set[str] = set()
+        self.banned_player_ids: set[str] = set()
+        self._clear_game()
+
+    def _clear_game(self) -> None:
         self.game_started: bool = False
         # Gameplay state
         self.current_round: int = 0
@@ -74,6 +89,7 @@ class Session:
         self.paused_remaining: float | None = None
 
         self.phase: str = "lobby"
+        self.feedback: dict[str, GameFeedback] = {}
 
         """
         Keywords game state: groups, roles, turns and votes. Set when a Keywords
@@ -81,16 +97,16 @@ class Session:
         """
         self.keywords: KeywordsGame | None = None
 
-        # Recent events shown in the host's game log.
-        self.event_log: list[dict] = []
-        self._next_event_id: int = 1
+    def reset_completed_game(self) -> None:
+        if self.phase != "finished":
+            raise ValueError("Only a completed game can return to the lobby.")
 
-        # Players whose disconnect was logged, so their reconnect can be logged too.
-        self.disconnected_players: set[str] = set()
-
-        # Kicked players are banned by device token and by player ID; checked on every join.
-        self.banned_tokens: set[str] = set()
-        self.banned_player_ids: set[str] = set()
+        if self.round_timer_task is not None:
+            self.round_timer_task.cancel()
+        self._clear_game()
+        self.event_log.clear()
+        for player in self.players.values():
+            player.ready = False
 
     def log_event(self, event_type: str, message: str, player: Player | None = None) -> None:
         """Record something the host should see in the game log."""

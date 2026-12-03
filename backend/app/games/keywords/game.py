@@ -311,6 +311,7 @@ class KeywordsGame:
 
         return {
             "phase": group.phase,
+            "game_finished": self.is_finished,
             "group_index": group.index,
             "group_color": group.color,
             "group_label": group.label,

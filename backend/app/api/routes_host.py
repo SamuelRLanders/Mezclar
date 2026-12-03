@@ -232,6 +232,17 @@ async def start_game(session_id: str, request: StartGameRequest,) -> dict:
         "player_count": len(session.players),
     }
 
+@router.post("/session/{session_id}/return-to-lobby")
+async def return_to_lobby(session_id: str, session: Session = Depends(require_host)) -> dict:
+    try:
+        session.reset_completed_game()
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    await connection_manager.broadcast_to_session(session_id, {"type": "lobby_reset"})
+    return {"session_id": session_id}
+
+
 @router.post("/session/{session_id}/kick")
 async def kick_player(session_id: str, request: KickPlayerRequest) -> dict:
     session = get_session(session_id)
