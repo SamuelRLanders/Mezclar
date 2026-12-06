@@ -273,3 +273,7 @@ export async function getKeywordsHostState(code: string): Promise<KeywordsHostVi
     headers: { "X-Host-Token": sessionStorage.getItem("mezclar-host:" + code) ?? "" },
   }));
 }
+
+export async function restartGame(code: string): Promise<void> {
+  return;
+}

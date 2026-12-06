@@ -15,6 +15,8 @@ from backend.app.games.quiplash.prompts import QUIPLASH_PROMPTS
 from backend.app.games.keywords.game import KeywordsGame
 
 MAX_EVENT_LOG = 100
+class DuplicateReportError(ValueError):
+    pass
 
 class Session:
     def __init__(self, session_id: str, host_name: str = "Host", settings: dict[str, JsonValue] | None = None, password: str | None = None):
@@ -92,6 +94,8 @@ class Session:
         self.banned_tokens: set[str] = set()
         self.banned_player_ids: set[str] = set()
 
+        self.reports: dict[tuple[int, str], set[str]] = {}
+
     def log_event(self, event_type: str, message: str, player: Player | None = None) -> None:
         """Record something the host should see in the game log."""
         self.event_log.append({
@@ -104,6 +108,7 @@ class Session:
         })
         self._next_event_id += 1
         del self.event_log[:-MAX_EVENT_LOG]
+        
 
     def set_auto_generate(self, enabled: bool) -> None:
         self.auto_generate_names = enabled
@@ -437,21 +442,6 @@ class Session:
             player_count >= self.minimum_players
             and player_count <= self.maximum_players
         )
-
-    # def start_game(self) -> None:
-    #     if self.game_started:
-    #         raise ValueError("Game has already started.")
-
-    #     if not self.can_start_game():
-    #         raise ValueError(
-    #             "Game cannot start because the start conditions "
-    #             "have not been met."
-    #         )
-
-    #     self.current_prompt = QUIPLASH_PROMPTS[0]
-    #     self.current_round = 1
-    #     self.game_started = True
-
     
     def start_game(self) -> None:
         if self.game_started:
@@ -529,6 +519,8 @@ class Session:
         # Their current-round answer shouldn't be voted on after they're gone.
         for group_answers in self.group_answers.get(self.current_round, {}).values():
             group_answers.pop(player_id, None)
+        for key in [k for k in self.reports if k[1] == player_id and k[0] >= self.current_round]:
+            del self.reports[key]
 
     def hide_player(self, player_id: str, hidden: bool = True) -> Player:
         player = self.get_player(player_id)
@@ -712,3 +704,32 @@ class Session:
         self.group_prompts = group_prompts
         return group_prompts
 
+    def add_report(self, round_number: int, author_id: str, reporter_id: str) -> None:
+        if reporter_id not in self.players:
+            raise ValueError("Reporter is not in this session.")
+
+        if reporter_id == author_id:
+            raise ValueError("You cannot report your own answer.")
+
+        try:
+            group_index = self.get_player_group_index(round_number, author_id)
+        except ValueError:
+            raise ValueError("Author is not assigned to a group in this round.")
+        if author_id not in self.group_answers.get(round_number, {}).get(group_index, {}):
+            raise ValueError("Author has not submitted an answer in this round.")
+
+        reporters = self.reports.setdefault((round_number, author_id), set())
+        if reporter_id in reporters:
+            raise DuplicateReportError("You have already reported this answer.")
+
+        reporters.add(reporter_id)
+        return len(reporters)
+
+    def report_count(self, round_number: int, player_id: str) -> int:
+        return len(self.reports.get((round_number, player_id), set()))
+
+    def is_reported(self, round_number: int, player_id: str) -> bool:
+        return self.report_count(round_number, player_id) > 0
+
+    def restart_game(self):
+        pass
