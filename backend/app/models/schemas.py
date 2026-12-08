@@ -176,3 +176,10 @@ class SubmitVoteRequest(BaseModel):
     voter_id: str
     group_index: int
     answer_owner_id: str
+
+class SubmissionReportResponse(BaseModel):
+    round: int
+    player_id: str
+    reported: bool
+    report_count: int
+    reporter_ids: list[str]

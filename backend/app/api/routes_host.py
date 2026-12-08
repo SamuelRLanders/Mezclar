@@ -1,6 +1,7 @@
 from backend.app.models.schemas import (
     HidePlayerRequest,
     KickPlayerRequest,
+    SubmissionReportResponse,
     ToggleAutoNamesRequest,
     CreateSessionRequest,
     CreateSessionResponse,
@@ -572,3 +573,17 @@ async def control_game(
     if request.action == "resume" and session.all_players_submitted(session.current_round):
         await start_voting(session, session.current_round)
     return get_session_info(session_id)
+
+@router.get("/session/{session_id}/reports", response_model=list[SubmissionReportResponse])
+def get_reports(session_id: str, session: Session = Depends(require_host)) -> list[SubmissionReportResponse]:
+    return [
+        SubmissionReportResponse(
+            round=round_number,
+            player_id=author_id,
+            reported=True,
+            report_count=len(reporters),
+            reporter_ids=sorted(reporters)
+        )
+        for (round_number, author_id), reporters in session.reports.items()
+        if reporters
+    ]

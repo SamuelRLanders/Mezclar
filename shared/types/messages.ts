@@ -185,3 +185,11 @@ export interface KeywordsHostView {
   finished: boolean;
   groups: KeywordsHostGroup[];
 }
+
+export interface ReportSubmissionRequest {
+  round: number;
+  player_id: string;
+  reported: boolean;
+  report_count: number;
+  reporter_ids: string[];
+}
