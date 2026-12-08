@@ -183,3 +183,10 @@ class SubmissionReportResponse(BaseModel):
     reported: bool
     report_count: int
     reporter_ids: list[str]
+
+class ReportSubmissionRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    reporter_id: str = Field(min_length=1)
+    author_id: str = Field(min_length=1)
+    round: int = Field(gt=0)
