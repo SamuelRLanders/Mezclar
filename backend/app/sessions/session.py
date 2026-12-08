@@ -704,7 +704,7 @@ class Session:
         self.group_prompts = group_prompts
         return group_prompts
 
-    def add_report(self, round_number: int, author_id: str, reporter_id: str) -> None:
+    def add_report(self, round_number: int, author_id: str, reporter_id: str) -> int:
         if reporter_id not in self.players:
             raise ValueError("Reporter is not in this session.")
 
