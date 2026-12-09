@@ -188,6 +188,16 @@ export interface KeywordsHostView {
 
 export interface ReportSubmissionRequest {
   round: number;
+  author_id: string;
+  reporter_id: string;
+}
+
+export interface ReportSubmissionResponse {
+  message: string;
+}
+
+export interface SubmissionReport {
+  round: number;
   player_id: string;
   reported: boolean;
   report_count: number;

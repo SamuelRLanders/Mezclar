@@ -7,6 +7,8 @@ import type {
   SessionResponse,
   StartGameRequest,
   UpdateReadyStatusRequest,
+  ReportSubmissionResponse,
+  SubmissionReport,
 } from "../../../shared/types/messages";
 
 export async function toggleAutoNames(sessionId: string, enabled: boolean): Promise<void> {
@@ -35,6 +37,7 @@ export type {
   SessionEvent,
   SessionPlayer,
   SessionResponse,
+  SubmissionReport,
 } from "../../../shared/types/messages";
 
 async function apiResponse<T>(response: Response): Promise<T> {
@@ -274,6 +277,24 @@ export async function getKeywordsHostState(code: string): Promise<KeywordsHostVi
   }));
 }
 
+export async function reportSubmission(code: string, reporterId: string, authorId: string, round: number): Promise<ReportSubmissionResponse> {
+  return apiResponse(await fetch(`/api/session/${code}/report`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reporter_id: reporterId, author_id: authorId, round }),
+  }));
+}
+
+export async function getReports(code: string): Promise<SubmissionReport[]> {
+  return apiResponse(await fetch(`/api/session/${code}/reports`, {
+    headers: { "X-Host-Token": sessionStorage.getItem("mezclar-host:" + code) ?? "" },
+  }));
+}
+
 export async function restartGame(code: string): Promise<void> {
-  return;
+  await apiResponse(await fetch(`/api/session/${code}/restart`, {
+    method: "POST",
+    headers: { "X-Host-Token": sessionStorage.getItem("mezclar-host:" + code) ?? "" },
+  })
+  );
 }
