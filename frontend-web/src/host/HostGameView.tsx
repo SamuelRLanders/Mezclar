@@ -42,7 +42,6 @@ export default function HostGameView() {
     null,
   );
 
-  const navigate = useNavigate();
   const [reports, setReports] = useState<SubmissionReport[]>([]);
   const [isRestarting, setIsRestarting] = useState(false);
   const [restartError, setRestartError] = useState("");
@@ -100,7 +99,7 @@ export default function HostGameView() {
       websocket = new WebSocket(hostSocketUrl(code!));
       websocket.onopen = () => { void loadSession(); };
       websocket.onmessage = (event) => {
-        if (JSON.parse(event.data).type === "lobby_reset") {
+        if (JSON.parse(event.data).type === "game_restarted") {
           navigate(`/host/lobby/${code}`, { replace: true });
         } else {
           void loadSession();
@@ -242,7 +241,7 @@ export default function HostGameView() {
     setRestartError("");
     try {
       await restartGame(code);
-      navigate(`/host/lobby/${code}`);
+      navigate(`/host/lobby/${code}`, { replace: true });
     } catch (error) {
       setRestartError(error instanceof Error ? error.message : "Could not restart the game.");
     } finally {
@@ -874,7 +873,7 @@ export default function HostGameView() {
                 <p className="host-game__empty">Nothing has happened yet.</p>
               )}
             </section>
-            {session.game_started && (
+            {session.game_started && !isFinished && (
               <section className="host-game__panel">
                 <div className="host-game__control-heading">
                   <span className="host-game__eyebrow">START OVER</span>

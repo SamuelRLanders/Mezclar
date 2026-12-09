@@ -38,8 +38,9 @@ def test_host_can_reset_and_restart_a_completed_game(client, game_id):
             else:
                 assert player.receive_json()["type"] == "keywords_state"
             assert client.post(f"{url}/return-to-lobby", headers=headers).is_success
-            assert host.receive_json()["type"] == "lobby_reset"
-            assert player.receive_json()["type"] == "lobby_reset"
+            restarted = {"type": "game_restarted", "session_id": code}
+            assert host.receive_json() == restarted
+            assert player.receive_json() == restarted
 
     lobby = client.get(url).json()
     assert lobby["phase"] == "lobby"

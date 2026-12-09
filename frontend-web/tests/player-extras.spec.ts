@@ -44,6 +44,9 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
   const feedback: GameFeedback[] = [];
   await page.route("**/api/session/TEST**", (route) => {
     const request = route.request();
+    if (request.url().endsWith("/reports")) {
+      return route.fulfill({ json: [] });
+    }
     if (request.url().endsWith("/feedback/p1")) {
       if (request.method() === "POST") feedback.push(request.postDataJSON());
       return route.fulfill({ json: { submitted: feedback.length > 0 } });
@@ -66,7 +69,7 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
       keywords.has_submitted = true;
       keywords.submitted_count = 1;
     }
-    if (request.url().endsWith("/return-to-lobby")) {
+    if (request.url().endsWith("/return-to-lobby") || request.url().endsWith("/restart")) {
       expect(request.headers()["x-host-token"]).toBe("host-test-token");
       session.game_started = false;
       session.phase = "lobby";
@@ -111,7 +114,10 @@ for (const gameId of ["quiplash", "keywords"] as const) {
     const game = await mockGame(page, gameId);
     game.session.phase = "finished";
     await page.goto(gameId === "keywords" ? "/host/keywords/TEST" : "/host/game/TEST");
-    await page.getByRole("button", { name: "Return to lobby" }).click();
+    const returnToLobby = page.getByRole("button", { name: "Return to lobby" });
+    await expect(returnToLobby).toBeVisible();
+    await expect(page.getByRole("button", { name: "Restart game" })).toHaveCount(0);
+    await returnToLobby.click();
     await expect(page).toHaveURL("/host/lobby/TEST");
     await page.reload();
     await expect(page.getByRole("button", { name: "Start Game" })).toBeEnabled();
@@ -126,12 +132,25 @@ for (const gameId of ["quiplash", "keywords"] as const) {
     game.session.game_started = false;
     game.session.phase = "lobby";
     game.session.players[0].ready = false;
-    game.send({ type: "lobby_reset" });
+    game.send({ type: "game_restarted", session_id: "TEST" });
     await expect(page).toHaveURL("/player/TEST");
     await page.goto(gamePath);
     await expect(page).toHaveURL("/player/TEST");
   });
 }
+
+test("the host can still restart an active Quiplash game", async ({ page }) => {
+  await mockGame(page, "quiplash");
+  await page.goto("/host/game/TEST");
+  const restart = page.getByRole("button", { name: "Restart game" });
+  await expect(restart).toBeVisible();
+  await expect(page.getByRole("button", { name: "Return to lobby" })).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  const response = page.waitForResponse((response) => response.url().endsWith("/restart") && response.ok());
+  await restart.click();
+  await response;
+  await expect(page).toHaveURL("/host/lobby/TEST");
+});
 
 test("a waiting player sees their group once a round admits them", async ({ page }) => {
   const game = await mockGame(page, "quiplash");

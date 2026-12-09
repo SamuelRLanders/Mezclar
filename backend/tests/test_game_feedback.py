@@ -1,7 +1,10 @@
+import pytest
+
 from backend.app.sessions import registry
 
 
-def test_feedback_is_private_and_cleared_for_the_next_game(client):
+@pytest.mark.parametrize("reset_route", ["return-to-lobby", "restart"])
+def test_feedback_is_private_and_cleared_for_the_next_game(client, reset_route):
     created = client.post("/session", json={"settings": {"rounds": 1}}).json()
     code = created["session_id"]
     session_url = f"/session/{code}"
@@ -33,7 +36,7 @@ def test_feedback_is_private_and_cleared_for_the_next_game(client):
     assert client.get(feedback_url, headers=host_headers).json() == [feedback]
     assert feedback["comment"] not in client.get(session_url).text
 
-    assert client.post(f"{session_url}/return-to-lobby", headers=host_headers).is_success
+    assert client.post(f"{session_url}/{reset_route}", headers=host_headers).is_success
     assert client.get(feedback_url, headers=host_headers).json() == []
     assert client.post(f"{session_url}/start", json=start).is_success
     assert client.post(f"{session_url}/advance-round", headers=host_headers).is_success

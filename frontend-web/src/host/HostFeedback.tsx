@@ -46,7 +46,7 @@ export default function HostFeedback() {
       socket.onopen = () => void loadFeedback();
       socket.onmessage = (event) => {
         const { type } = JSON.parse(event.data);
-        if (type === "lobby_reset") goToLobby();
+        if (type === "game_restarted") goToLobby();
         if (type === "feedback_updated") void loadFeedback();
       };
       socket.onclose = () => {

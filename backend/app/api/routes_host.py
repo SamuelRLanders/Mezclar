@@ -233,6 +233,12 @@ async def start_game(session_id: str, request: StartGameRequest,) -> dict:
         "player_count": len(session.players),
     }
 
+async def broadcast_game_restarted(session_id: str) -> None:
+    await connection_manager.broadcast_to_session(
+        session_id, {"type": "game_restarted", "session_id": session_id},
+    )
+
+
 @router.post("/session/{session_id}/return-to-lobby")
 async def return_to_lobby(session_id: str, session: Session = Depends(require_host)) -> dict:
     try:
@@ -240,7 +246,7 @@ async def return_to_lobby(session_id: str, session: Session = Depends(require_ho
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
-    await connection_manager.broadcast_to_session(session_id, {"type": "lobby_reset"})
+    await broadcast_game_restarted(session_id)
     return {"session_id": session_id}
 
 
@@ -411,11 +417,7 @@ async def restart_session_game(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
-    # Everyone hears about it, so no host_only here.
-    await connection_manager.broadcast_to_session(
-        session.session_id,
-        {"type": "game_restarted", "session_id": session.session_id},
-    )
+    await broadcast_game_restarted(session_id)
 
     return {"session_id": session.session_id, "phase": session.phase}
 

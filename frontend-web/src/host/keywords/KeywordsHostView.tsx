@@ -68,7 +68,7 @@ export default function KeywordsHostView() {
       websocket = new WebSocket(hostSocketUrl(code!));
       websocket.onopen = () => void reload();
       websocket.onmessage = (event) => {
-        if (JSON.parse(event.data).type === "lobby_reset") {
+        if (JSON.parse(event.data).type === "game_restarted") {
           navigate(`/host/lobby/${code}`, { replace: true });
         } else {
           void reload();

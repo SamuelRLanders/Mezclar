@@ -124,7 +124,7 @@ export function usePlayerSocket(
           setGameId(connectedMessage.game_id);
           setPlayers(connectedMessage.players);
         }
-        if (message.type === "lobby_reset") {
+        if (message.type === "game_restarted") {
           setReady(false);
           if (returnToLobby) navigate(`/player/${sessionId}`, { replace: true });
           return;

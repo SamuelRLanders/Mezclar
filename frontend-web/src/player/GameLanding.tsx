@@ -114,7 +114,7 @@ export default function GameLanding() {
       try {
         const message = JSON.parse(event.data);
 
-        if (message.type === "lobby_reset") {
+        if (message.type === "game_restarted") {
           navigate(`/player/${sessionId}`, { replace: true });
           return;
         }
