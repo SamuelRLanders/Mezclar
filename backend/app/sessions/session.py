@@ -732,4 +732,33 @@ class Session:
         return self.report_count(round_number, player_id) > 0
 
     def restart_game(self):
-        pass
+        if not self.game_started:
+            raise ValueError("The game has not started.")
+
+        if self.round_timer_task is not None:
+            self.round_timer_task.cancel()
+            self.round_timer_task = None
+        self.round_duration_seconds = None
+        self.round_deadline = None
+        self.game_paused = False
+        self.paused_remaining = None
+
+        self.game_started = False
+        self.phase = "lobby"
+        self.current_round = 0
+        self.current_prompt = None
+        self.answers.clear()
+        self.submitted_players.clear()
+        self.waiting_players.clear()
+        self.round_groups = {}
+        self.group_answers = {}
+        self.group_votes = {}
+        self.group_prompts = {}
+        self.scores = {}
+        self.keywords = None
+        self.reports.clear()
+
+        for player in self.players.values():
+            player.ready = False
+
+        self.log_event("game_restarted", "The host restarted the game.")
