@@ -8,7 +8,8 @@ from backend.app.models.schemas import (
     UpdateReadyStatusRequest,
     SessionPlayerResponse,
     SubmitAnswerRequest,
-    SubmitVoteRequest
+    SubmitVoteRequest,
+    ReportSubmissionRequest
 )
 
 from fastapi import APIRouter, HTTPException
@@ -17,6 +18,7 @@ from backend.app.naming.generator import generate_unique_name, validate_name
 
 from backend.app.api.voting import start_voting
 from backend.app.websockets.connection_manager import connection_manager
+from backend.app.sessions.session import DuplicateReportError
 
 router = APIRouter()
 
@@ -205,3 +207,31 @@ def submit_vote(
         )
 
     return {"message": "Vote submitted successfully."}
+
+@router.post("/session/{session_id}/report")
+async def report_submission(session_id: str, request: ReportSubmissionRequest) -> dict[str, str]:
+    session = get_session(session_id)
+
+    if session is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Session not found",
+        )
+
+    try:
+        count = session.add_report(request.round, request.author_id, request.reporter_id)
+    except DuplicateReportError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    await connection_manager.broadcast_to_session(session_id, {
+        "type": "report_submitted",
+        "round": request.round,
+        "player_id": request.author_id,
+        "report_count": count
+    },
+    host_only=True
+    )
+
+    return {"message": "Report submitted successfully."}

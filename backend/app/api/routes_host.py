@@ -1,6 +1,7 @@
 from backend.app.models.schemas import (
     HidePlayerRequest,
     KickPlayerRequest,
+    SubmissionReportResponse,
     ToggleAutoNamesRequest,
     CreateSessionRequest,
     CreateSessionResponse,
@@ -401,6 +402,23 @@ async def advance_round(session_id: str, session: Session = Depends(require_host
         "current_prompt": session.current_prompt or "",
     }
 
+@router.post("/session/{session_id}/restart")
+async def restart_session_game(
+    session_id: str, session: Session = Depends(require_host),
+) -> dict[str, str]:
+    try:
+        session.restart_game()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    # Everyone hears about it, so no host_only here.
+    await connection_manager.broadcast_to_session(
+        session.session_id,
+        {"type": "game_restarted", "session_id": session.session_id},
+    )
+
+    return {"session_id": session.session_id, "phase": session.phase}
+
 async def run_round_timer(session, round_number: int, deadline: datetime) -> None:
     try:
         remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
@@ -583,3 +601,18 @@ async def control_game(
     if request.action == "resume" and session.all_players_submitted(session.current_round):
         await start_voting(session, session.current_round)
     return get_session_info(session_id)
+
+@router.get("/session/{session_id}/reports", response_model=list[SubmissionReportResponse])
+def get_reports(session_id: str, session: Session = Depends(require_host)) -> list[SubmissionReportResponse]:
+    return [
+        SubmissionReportResponse(
+            round=round_number,
+            player_id=author_id,
+            reported=True,
+            report_count=len(reporters),
+            reporter_ids=sorted(reporters)
+        )
+        for (round_number, author_id), reporters in session.reports.items()
+        if reporters
+    ]
+
