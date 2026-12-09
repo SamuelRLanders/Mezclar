@@ -50,3 +50,8 @@ def test_report_on_missing_submission_rejected(session):
     with pytest.raises(ValueError):
         session.add_report(1, "p3", "p1")
     assert not session.is_reported(1, "p3")
+
+def test_kicking_author_clears_reports(session):
+    session.add_report(1, "p1", "p2")
+    session.kick_player("p1")
+    assert session.report_count(1, "p1") == 0
