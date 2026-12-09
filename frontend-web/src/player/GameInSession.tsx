@@ -39,6 +39,18 @@ export default function GameInSession() {
           },
         });
       },
+      onMessage: (message) => {
+        if (message.type === "game_restarted") {
+          navigate(`/player/${sessionId}/lobby`, {
+            state: {
+              playerId,
+              sessionId,
+              playerName,
+              notice: "Game restarted. You are back in the lobby.",
+            },
+          });
+        }
+      }
     });
 
   const game = GAMES.find((game) => game.id === gameId);

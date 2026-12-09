@@ -12,6 +12,7 @@ interface PlayerLobbyState {
   playerName?: string;
   sessionId?: string;
   gameId?: string;
+  
 }
 
 export default function PlayerLobby() {

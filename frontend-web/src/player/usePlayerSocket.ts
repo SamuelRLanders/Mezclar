@@ -37,6 +37,11 @@ interface PlayersUpdatedMessage {
   players: LobbyPlayer[];
 }
 
+export interface GameRestartedMessage {
+  type: "game_restarted";
+  session_id: string;
+}
+
 interface PlayerSocketOptions {
   initialName?: string;
   initialGameId?: string;
@@ -140,6 +145,17 @@ export function usePlayerSocket(
             message as RoundJoinedMessage,
             connectedName
           );
+        }
+        if (message.type === "game_restarted") {
+          navigate(`/player/${sessionId}/lobby`, {
+            replace: true,
+            state: {
+              playerId,
+              sessionId,
+              playerName: connectedName,
+              notice: "The game has been restarted.",
+            }
+          });
         }
       } catch (error) {
         console.error(

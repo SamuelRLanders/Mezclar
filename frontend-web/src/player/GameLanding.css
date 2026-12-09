@@ -871,3 +871,36 @@
     transition: none !important;
   }
 }
+
+.game__answer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.game__report {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.game__report-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-muted);
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+
+.game__report-button:disabled {
+  cursor: default;
+  text-decoration: none;
+  opacity: 0.7;
+}
+
+.game__report-error { color: #b42318; }
+.game__report-note { color: var(--text-muted); }

@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   getSession,
   playerSocketUrl,
+  reportSubmission,
   type SessionResponse,
   submitVote,
 } from "../api/client";
@@ -55,6 +56,10 @@ export default function GameLanding() {
   const [voteError, setVoteError] = useState("");
   const [voteSubmitting, setVoteSubmitting] = useState(false);
 
+  const [reportedKeys, setReportedKeys] = useState<Set<string>>(new Set());
+  const [reportingKey, setReportingKey] = useState<string | null>(null);
+  const [reportErrors, setReportErrors] = useState<Record<string, string>>({});
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(
@@ -102,6 +107,21 @@ export default function GameLanding() {
 
         if (message.type === "kicked") {
           leaveGame();
+          return;
+        }
+
+        if (message.type === "game_restarted") {
+          websocket.onclose = null;
+          websocket.close();
+          navigate(`/player/${sessionId}`, {
+            replace: true,
+            state: {
+              playerId,
+              sessionId,
+              playerName: state?.playerName,
+              notice: "The host restarted the game.",
+            },
+          });
           return;
         }
 
@@ -258,6 +278,31 @@ export default function GameLanding() {
       );
     } finally {
       setVoteSubmitting(false);
+    }
+  }
+
+  async function handleReport(round: number, authorId: string) {
+    if (!sessionId || !playerId) return;
+    const key = `${round}:${authorId}`;
+    if (reportedKeys.has(key) || reportingKey === key) return;
+
+    setReportingKey(key);
+    setReportErrors((current) => ({ ...current, [key]: "" }));
+
+    try {
+      await reportSubmission(sessionId, playerId, authorId, round);
+      setReportedKeys((current) => new Set(current).add(key));
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : "Your report did not go through. Please try again.";
+      // The server remembers earlier reports, so a duplicate still locks the button.
+      if (/already reported/i.test(message)) {
+        setReportedKeys((current) => new Set(current).add(key));
+      }
+      setReportErrors((current) => ({ ...current, [key]: message }));
+    } finally {
+      setReportingKey(null);
     }
   }
 
@@ -475,38 +520,53 @@ export default function GameLanding() {
 
                           <div className="game__answer-options">
                             {group.answers.map((option, optionIndex) => {
-                              const selected =
-                                selectedAnswerIds[group.group_index] ===
-                                option.player_id;
+                              const selected = selectedAnswerIds[group.group_index] === option.player_id;
+                              const reportKey = `${voting.round}:${option.player_id}`;
+                              const reported = reportedKeys.has(reportKey);
+                              const reporting = reportingKey === reportKey;
+                              const reportError = reportErrors[reportKey];
 
                               return (
-                                <button
-                                  key={option.player_id}
-                                  type="button"
-                                  className={`game__answer-option ${
-                                    selected
-                                      ? "game__answer-option--selected"
-                                      : ""
-                                  }`}
-                                  onClick={() =>
-                                    setSelectedAnswerIds((current) => ({
-                                      ...current,
-                                      [group.group_index]: option.player_id,
-                                    }))
-                                  }
-                                  disabled={voteSubmitting || voteSubmitted}
-                                  aria-pressed={selected}
-                                >
-                                  <span className="game__answer-letter">
-                                    {String.fromCharCode(65 + optionIndex)}
-                                  </span>
-                                  <span className="game__answer-text">
-                                    {option.answer}
-                                  </span>
-                                  <span className="game__answer-check">
-                                    {selected ? "✓" : ""}
-                                  </span>
-                                </button>
+                                <div key={option.player_id} className="game__answer-row">
+                                  <button
+                                    type="button"
+                                    className={`game__answer-option ${selected ? "game__answer-option--selected" : ""}`}
+                                    onClick={() =>
+                                      setSelectedAnswerIds((current) => ({
+                                        ...current,
+                                        [group.group_index]: option.player_id,
+                                      }))
+                                    }
+                                    disabled={voteSubmitting || voteSubmitted}
+                                    aria-pressed={selected}
+                                  >
+                                    <span className="game__answer-letter">
+                                      {String.fromCharCode(65 + optionIndex)}
+                                    </span>
+                                    <span className="game__answer-text">{option.answer}</span>
+                                    <span className="game__answer-check">{selected ? "✓" : ""}</span>
+                                  </button>
+
+                                  <div className="game__report">
+                                    <button
+                                      type="button"
+                                      className="game__report-button"
+                                      onClick={() => handleReport(voting.round, option.player_id)}
+                                      disabled={reported || reporting}
+                                      aria-label={`Report answer ${String.fromCharCode(65 + optionIndex)}`}
+                                    >
+                                      {reporting ? "Reporting..." : reported ? "Reported" : "Report"}
+                                    </button>
+                                    {reportError && (
+                                      <span className="game__report-error" role="alert">{reportError}</span>
+                                    )}
+                                    {reported && !reportError && (
+                                      <span className="game__report-note" role="status">
+                                        Report sent privately to the host.
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
                               );
                             })}
                           </div>
