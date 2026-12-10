@@ -1,6 +1,7 @@
 from backend.app.models.schemas import (
     HidePlayerRequest,
     KickPlayerRequest,
+    SubmissionReportResponse,
     ToggleAutoNamesRequest,
     CreateSessionRequest,
     CreateSessionResponse,
@@ -397,6 +398,23 @@ async def advance_round(session_id: str, session: Session = Depends(require_host
         "current_prompt": session.current_prompt or "",
     }
 
+@router.post("/session/{session_id}/restart")
+async def restart_session_game(
+    session_id: str, session: Session = Depends(require_host),
+) -> dict[str, str]:
+    try:
+        session.restart_game()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    # Everyone hears about it, so no host_only here.
+    await connection_manager.broadcast_to_session(
+        session.session_id,
+        {"type": "game_restarted", "session_id": session.session_id},
+    )
+
+    return {"session_id": session.session_id, "phase": session.phase}
+
 async def run_round_timer(session, round_number: int, deadline: datetime) -> None:
     try:
         remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
@@ -579,6 +597,120 @@ async def control_game(
     if request.action == "resume" and session.all_players_submitted(session.current_round):
         await start_voting(session, session.current_round)
     return get_session_info(session_id)
+
+@router.get("/session/{session_id}/reports", response_model=list[SubmissionReportResponse])
+def get_reports(session_id: str, session: Session = Depends(require_host)) -> list[SubmissionReportResponse]:
+    return [
+        SubmissionReportResponse(
+            round=round_number,
+            player_id=author_id,
+            reported=True,
+            report_count=len(reporters),
+            reporter_ids=sorted(reporters)
+        )
+        for (round_number, author_id), reporters in session.reports.items()
+        if reporters
+    ]
+
+
+@router.get("/session/{session_id}/reports", response_model=list[SubmissionReportResponse])
+def get_reports(session_id: str, session: Session = Depends(require_host)) -> list[SubmissionReportResponse]:
+    return [
+        SubmissionReportResponse(
+            round=round_number,
+            player_id=author_id,
+            reported=True,
+            report_count=len(reporters),
+            reporter_ids=sorted(reporters)
+        )
+        for (round_number, author_id), reporters in session.reports.items()
+        if reporters
+    ]
+
+
+@router.post("/session/{session_id}/groups/initialize")
+def initialize_groups(
+    session_id: str,
+    session: Session = Depends(require_host),
+) -> dict:
+    if session.game_started:
+        raise HTTPException(status_code=400, detail="The game has already started.")
+
+    if session.game_id not in (None, "quiplash"):
+        raise HTTPException(status_code=400, detail="This game does not support manual groups.")
+
+    if session.settings.get("group_assignment", "random") != "manual":
+        raise HTTPException(status_code=400, detail="Manual group assignment is not enabled.")
+
+    try:
+        if not session.draft_groups:
+            print("DEBUG group settings:", session.settings)
+            print("DEBUG player count:", len(session.players))
+            session.initialize_draft_groups()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"groups": session.draft_groups}
+
+
+@router.patch("/session/{session_id}/groups/assign")
+def assign_player_group(
+    session_id: str,
+    request: MovePlayerGroupRequest,
+    session: Session = Depends(require_host),
+) -> dict:
+    if session.game_started:
+        raise HTTPException(status_code=400, detail="The game has already started.")
+
+    if session.game_id not in (None, "quiplash"):
+        raise HTTPException(status_code=400, detail="This game does not support manual groups.")
+
+    if session.settings.get("group_assignment", "random") != "manual":
+        raise HTTPException(status_code=400, detail="Manual group assignment is not enabled.")
+
+    try:
+        groups = session.move_player_to_draft_group(
+            request.player_id,
+            request.group_index,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"groups": groups}
+
+@router.get("/session/{session_id}/player-info.csv")
+def export_player_info(
+    session_id: str,
+    session: Session = Depends(require_host),
+) -> Response:
+    if not session.settings.get("allow_player_info_export", False):
+        raise HTTPException(
+            status_code=403,
+            detail="Contact information sharing is not enabled for this session.",
+        )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    writer.writerow(["Contact Name", "Email Address"])
+
+    for player in session.players.values():
+        if player.shared_name and player.shared_email:
+            writer.writerow([
+                player.shared_name,
+                player.shared_email,
+            ])
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="mezclar-{session_id}-player-info.csv"'
+            )
+        },
+    )
+
 
 @router.post("/session/{session_id}/groups/initialize")
 def initialize_groups(

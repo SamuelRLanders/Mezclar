@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   controlGame,
   getSession,
@@ -9,6 +9,9 @@ import {
   type SessionEvent,
   type SessionResponse,
   startRoundTimer,
+  getReports,
+  restartGame,
+  type SubmissionReport,
   downloadPlayerInfo,
 } from "../api/client";
 import "./HostGameView.css";
@@ -41,6 +44,11 @@ export default function HostGameView() {
     null,
   );
 
+  const navigate = useNavigate();
+  const [reports, setReports] = useState<SubmissionReport[]>([]);
+  const [isRestarting, setIsRestarting] = useState(false);
+  const [restartError, setRestartError] = useState("");
+
   useEffect(() => {
     if (!code) {
       setError("No session code found.");
@@ -57,6 +65,14 @@ export default function HostGameView() {
         if (isMounted) {
           setSession(data);
           setError("");
+        }
+        if (sessionStorage.getItem("mezclar-host:" + code)) {
+          try {
+            const found = await getReports(code!);
+            if (isMounted) setReports(found);
+          } catch {
+            /* keep the last known reports */
+          }
         }
       } catch (error) {
         if (isMounted) {
@@ -227,6 +243,24 @@ export default function HostGameView() {
 
   const isFinished = session?.phase === "finished";
 
+  async function handleRestart() {
+    if (!code || controlsBusy || isRestarting) return;
+    if (!window.confirm(
+      "Restart the game? Scores and answers are cleared and everyone returns to the lobby, but players stay in the room.",
+    )) return;
+
+    setIsRestarting(true);
+    setRestartError("");
+    try {
+      await restartGame(code);
+      navigate(`/host/lobby/${code}`);
+    } catch (error) {
+      setRestartError(error instanceof Error ? error.message : "Could not restart the game.");
+    } finally {
+      setIsRestarting(false);
+    }
+}
+
   function renderStandings(isFinal: boolean) {
     if (!session || session.leaderboard.length === 0) {
       return <p className="host-game__empty">No players yet.</p>;
@@ -302,6 +336,26 @@ export default function HostGameView() {
       minute: "2-digit",
       second: "2-digit",
     });
+  }
+
+  const reportsByAnswer = new Map(
+    reports.map((r) => [`${r.round}:${r.player_id}`, r]),
+  );
+
+  function renderReportBadge(round: number, playerId: string) {
+    const report = reportsByAnswer.get(`${round}:${playerId}`);
+    if (!report) return null;
+
+    const reporters = report.reporter_ids.map((id) => {
+      const player = session?.players.find((p) => p.player_id === id);
+      return player ? (player.hidden ? "Hidden player" : player.name) : "A player";
+    });
+
+    return (
+      <span className="host-game__reported" title={`Reported by ${reporters.join(", ")}`}>
+        Reported{report.report_count > 1 ? ` · ${report.report_count}` : ""}
+      </span>
+    );
   }
 
   return (
@@ -489,6 +543,7 @@ export default function HostGameView() {
                                             ? "Hidden player"
                                             : player.name}
                                         </strong>
+                                        {renderReportBadge(roundResult.round, player.player_id)}
 
                                         <span className="host-game__vote-count">
                                           {group.vote_counts[
@@ -562,6 +617,7 @@ export default function HostGameView() {
                                       ? "Hidden player"
                                       : player.name}
                                   </strong>
+                                  {renderReportBadge(session.current_round, player.player_id)}
 
                                   <p>
                                     {group.answers[player.player_id] ??
@@ -628,6 +684,7 @@ export default function HostGameView() {
                                         ? "Hidden player"
                                         : player.name}
                                     </strong>
+                                    {renderReportBadge(session.current_round, player.player_id)}
 
                                     <span className="host-game__vote-count">
                                       {group.vote_counts[player.player_id] ??
@@ -857,6 +914,24 @@ export default function HostGameView() {
                 <p className="host-game__empty">Nothing has happened yet.</p>
               )}
             </section>
+            {session.game_started && (
+              <section className="host-game__panel">
+                <div className="host-game__control-heading">
+                  <span className="host-game__eyebrow">START OVER</span>
+                  <h2>Restart the game</h2>
+                  <p>Return everyone to the beginning. Players stay in the room.</p>
+                </div>
+                {restartError && <p className="host-game__error" role="alert">{restartError}</p>}
+                <button
+                  type="button"
+                  className="host-game__secondary-button"
+                  onClick={handleRestart}
+                  disabled={controlsBusy || isRestarting}
+                >
+                  {isRestarting ? "Restarting..." : "Restart game"}
+                </button>
+              </section>
+            )}
           </>
         )}
 

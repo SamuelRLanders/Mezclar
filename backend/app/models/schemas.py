@@ -218,3 +218,16 @@ class MovePlayerGroupRequest(BaseModel):
 
     player_id: str = Field(min_length=1)
     group_index: int = Field(ge=0)
+class SubmissionReportResponse(BaseModel):
+    round: int
+    player_id: str
+    reported: bool
+    report_count: int
+    reporter_ids: list[str]
+
+class ReportSubmissionRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    reporter_id: str = Field(min_length=1)
+    author_id: str = Field(min_length=1)
+    round: int = Field(gt=0)
