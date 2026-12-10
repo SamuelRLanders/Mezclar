@@ -79,7 +79,7 @@ def join_session(
                 detail="Name contains inappropriate content.",
             )
 
-        allow_player_info_export = session.settings.get(
+    allow_player_info_export = session.settings.get(
         "allow_player_info_export", False
     )
 

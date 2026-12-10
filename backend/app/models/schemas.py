@@ -104,6 +104,12 @@ class StartGameRequest(BaseModel):
     minimum_players: int
     maximum_players: int
 
+class GameFeedback(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    rating: int = Field(ge=1, le=5, strict=True)
+    comment: str = Field(default="", max_length=1000)
+
 class SubmitNameRequest(BaseModel):
     player_id: str
     requested_name: str

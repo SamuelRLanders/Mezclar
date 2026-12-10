@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { GAMES } from "../host/games";
 import GameRules from "./GameRules";
+import ReadAloud from "./ReadAloud";
 import PlayerRoster from "./PlayerRoster";
 import { usePlayerSocket } from "./usePlayerSocket";
 
@@ -29,6 +30,7 @@ export default function GameInSession() {
     usePlayerSocket(sessionId, playerId, {
       initialName: state?.playerName,
       initialGameId: state?.gameId,
+      returnToLobby: true,
       onRoundJoined: (_message, connectedName) => {
         navigate(`/player/${sessionId}/game`, {
           state: {
@@ -67,7 +69,9 @@ export default function GameInSession() {
         Welcome, {playerName}. This game has already started.
       </p>
 
-      {game && <GameRules game={game} />}
+      <ReadAloud text={error || `${game?.name ?? "The game"} is in progress. Read the rules while you wait to join a round.`} />
+
+      {game && <GameRules key={game.id} gameId={game.id} />}
 
       <section
         style={{
@@ -96,7 +100,7 @@ export default function GameInSession() {
           {sessionId}
         </h2>
 
-        <h2>Waiting for a good moment to insert you into the game...</h2>
+        <h2>Waiting for a group assignment</h2>
 
         <p style={{ color: "var(--text-muted)" }}>
           Read the rules while you wait.

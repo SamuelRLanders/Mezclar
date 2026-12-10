@@ -13,6 +13,7 @@ from backend.app.naming.generator import generate_unique_name, validate_name
 from backend.app.sessions.player import Player
 from backend.app.games.quiplash.prompts import QUIPLASH_PROMPTS
 from backend.app.games.keywords.game import KeywordsGame
+from backend.app.models.schemas import GameFeedback
 
 MAX_EVENT_LOG = 100
 class DuplicateReportError(ValueError):
@@ -27,6 +28,8 @@ class Session:
         self.password = password
 
         self.players: dict[str, "Player"] = {}
+        # Host-managed lobby assignments are reused when a new game starts.
+        self.draft_groups: list[list[str]] = []
 
         options = self.settings.get("options", {})
         self.total_rounds: int = self.settings.get("rounds", 3)
@@ -40,6 +43,20 @@ class Session:
         self.game_id: str | None = None
         self.minimum_players: int | None = None
         self.maximum_players: int | None = None
+
+        # Recent events shown in the host's game log.
+        self.event_log: list[dict] = []
+        self._next_event_id: int = 1
+
+        # Players whose disconnect was logged, so their reconnect can be logged too.
+        self.disconnected_players: set[str] = set()
+
+        # Kicked players are banned by device token and by player ID; checked on every join.
+        self.banned_tokens: set[str] = set()
+        self.banned_player_ids: set[str] = set()
+        self._clear_game()
+
+    def _clear_game(self) -> None:
         self.game_started: bool = False
         # Gameplay state
         self.current_round: int = 0
@@ -53,9 +70,6 @@ class Session:
         # Subgroup assignments for each submission round.
         # Round number -> list of groups -> player IDs.
         self.round_groups: dict[int, list[list[str]]] = {}
-
-        # Host-managed group assignments before the game starts.
-        self.draft_groups: list[list[str]] = []
 
         # Answers grouped by round and prompt-group index.
         # Round -> group index -> player ID -> answer.
@@ -79,6 +93,8 @@ class Session:
         self.paused_remaining: float | None = None
 
         self.phase: str = "lobby"
+        self.feedback: dict[str, GameFeedback] = {}
+        self.reports: dict[tuple[int, str], set[str]] = {}
 
         """
         Keywords game state: groups, roles, turns and votes. Set when a Keywords
@@ -86,18 +102,19 @@ class Session:
         """
         self.keywords: KeywordsGame | None = None
 
-        # Recent events shown in the host's game log.
-        self.event_log: list[dict] = []
-        self._next_event_id: int = 1
+    def reset_completed_game(self) -> None:
+        if self.phase != "finished":
+            raise ValueError("Only a completed game can return to the lobby.")
 
-        # Players whose disconnect was logged, so their reconnect can be logged too.
-        self.disconnected_players: set[str] = set()
+        self._reset_to_lobby()
+        self.event_log.clear()
 
-        # Kicked players are banned by device token and by player ID; checked on every join.
-        self.banned_tokens: set[str] = set()
-        self.banned_player_ids: set[str] = set()
-
-        self.reports: dict[tuple[int, str], set[str]] = {}
+    def _reset_to_lobby(self) -> None:
+        if self.round_timer_task is not None:
+            self.round_timer_task.cancel()
+        self._clear_game()
+        for player in self.players.values():
+            player.ready = False
 
     def log_event(self, event_type: str, message: str, player: Player | None = None) -> None:
         """Record something the host should see in the game log."""
@@ -858,34 +875,9 @@ class Session:
     def is_reported(self, round_number: int, player_id: str) -> bool:
         return self.report_count(round_number, player_id) > 0
 
-    def restart_game(self):
+    def restart_game(self) -> None:
         if not self.game_started:
             raise ValueError("The game has not started.")
 
-        if self.round_timer_task is not None:
-            self.round_timer_task.cancel()
-            self.round_timer_task = None
-        self.round_duration_seconds = None
-        self.round_deadline = None
-        self.game_paused = False
-        self.paused_remaining = None
-
-        self.game_started = False
-        self.phase = "lobby"
-        self.current_round = 0
-        self.current_prompt = None
-        self.answers.clear()
-        self.submitted_players.clear()
-        self.waiting_players.clear()
-        self.round_groups = {}
-        self.group_answers = {}
-        self.group_votes = {}
-        self.group_prompts = {}
-        self.scores = {}
-        self.keywords = None
-        self.reports.clear()
-
-        for player in self.players.values():
-            player.ready = False
-
+        self._reset_to_lobby()
         self.log_event("game_restarted", "The host restarted the game.")

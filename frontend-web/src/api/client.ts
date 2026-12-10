@@ -1,5 +1,6 @@
 import type {
   DraftGroupsResponse,
+  GameFeedback,
   JoinSessionResponse,
   KeywordsHostView,
   KeywordsPlayerView,
@@ -68,6 +69,13 @@ export async function getSession(code: string): Promise<SessionResponse> {
   return apiResponse(await fetch("/api/session/" + code));
 }
 
+export async function returnToLobby(code: string): Promise<void> {
+  await apiResponse(await fetch(`/api/session/${code}/return-to-lobby`, {
+    method: "POST",
+    headers: { "X-Host-Token": sessionStorage.getItem("mezclar-host:" + code) ?? "" },
+  }));
+}
+
 const DEVICE_TOKEN_KEY = "mezclar-device";
 
 // One token per browser, kept across tabs and visits so a kick sticks to the device.
@@ -78,6 +86,29 @@ export function getDeviceToken(): string {
     localStorage.setItem(DEVICE_TOKEN_KEY, token);
   }
   return token;
+}
+
+export async function getFeedback(code: string): Promise<GameFeedback[]> {
+  return apiResponse(await fetch(`/api/session/${code}/feedback`, {
+    headers: { "X-Host-Token": sessionStorage.getItem("mezclar-host:" + code) ?? "" },
+  }));
+}
+
+export async function getFeedbackStatus(code: string, playerId: string): Promise<{ submitted: boolean }> {
+  return apiResponse(await fetch(`/api/session/${code}/feedback/${encodeURIComponent(playerId)}`, {
+    headers: { "X-Player-Device-Token": getDeviceToken() },
+  }));
+}
+
+export async function submitFeedback(code: string, playerId: string, feedback: GameFeedback): Promise<void> {
+  await apiResponse(await fetch(`/api/session/${code}/feedback/${encodeURIComponent(playerId)}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Player-Device-Token": getDeviceToken(),
+    },
+    body: JSON.stringify(feedback),
+  }));
 }
 
 export async function joinSession(

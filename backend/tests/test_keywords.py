@@ -175,5 +175,6 @@ def test_full_game_over_api(client, keywords_game):
     # The last submit returns that player's view, now showing the reveal.
     view = response.json()
     assert view["phase"] == "reveal"
+    assert view["game_finished"] is True
     assert view["result"]["winner"] == "players"
     assert registry.get_session(code).phase == "finished"
