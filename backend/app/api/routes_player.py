@@ -20,6 +20,8 @@ from backend.app.api.voting import start_voting
 from backend.app.websockets.connection_manager import connection_manager
 from backend.app.sessions.session import DuplicateReportError
 
+import re
+
 router = APIRouter()
 
 @router.post("/session/{session_id}/regenerate-name")
@@ -76,9 +78,47 @@ def join_session(
                 status_code=400,
                 detail="Name contains inappropriate content.",
             )
+
+    allow_player_info_export = session.settings.get(
+        "allow_player_info_export", False
+    )
+
+    if request.share_player_info and not allow_player_info_export:
+        raise HTTPException(
+            status_code=403,
+            detail="Player information sharing is not enabled for this session.",
+        )
+
+    if not request.share_player_info and (
+        request.shared_name is not None or request.shared_email is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Contact information requires explicit consent.",
+        )
+
+    if request.share_player_info:
+        if not request.shared_name or not request.shared_email:
+            raise HTTPException(
+                status_code=400,
+                detail="A contact name and email address are required.",
+            )
+
+        if not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+",
+            request.shared_email,
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Please provide a valid email address.",
+            )
         
     if request.player_id in session.players:
         player = session.get_player(request.player_id)
+
+        if request.share_player_info:
+            player.shared_name = request.shared_name
+            player.shared_email = request.shared_email.lower()
 
     
         return JoinSessionResponse(
@@ -134,6 +174,10 @@ def join_session(
             status_code=400,
             detail=str(error),
         )
+
+    if request.share_player_info:
+        player.shared_name = request.shared_name
+        player.shared_email = request.shared_email.lower()
 
     return JoinSessionResponse(player_id=player.player_id, name=player.name, session_id=session_id, ready=player.ready, hidden=player.hidden, game_started=session.game_started)
 

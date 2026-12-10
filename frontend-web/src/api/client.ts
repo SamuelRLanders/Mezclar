@@ -1,9 +1,11 @@
 import type {
+  DraftGroupsResponse,
   GameFeedback,
   JoinSessionResponse,
   KeywordsHostView,
   KeywordsPlayerView,
   KickPlayerRequest,
+  MovePlayerGroupRequest,
   SessionPlayer,
   SessionResponse,
   StartGameRequest,
@@ -308,6 +310,72 @@ export async function getKeywordsHostState(code: string): Promise<KeywordsHostVi
   }));
 }
 
+export async function initializeDraftGroups(
+  sessionId: string,
+): Promise<DraftGroupsResponse> {
+  return apiResponse(await fetch(
+    `/api/session/${sessionId}/groups/initialize`,
+    {
+      method: "POST",
+      headers: {
+        "X-Host-Token": sessionStorage.getItem("mezclar-host:" + sessionId) ?? "",
+      },
+    },
+  ));
+}
+
+export async function movePlayerToGroup(
+  sessionId: string,
+  request: MovePlayerGroupRequest,
+): Promise<DraftGroupsResponse> {
+  return apiResponse(await fetch(
+    `/api/session/${sessionId}/groups/assign`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Host-Token": sessionStorage.getItem("mezclar-host:" + sessionId) ?? "",
+      },
+      body: JSON.stringify(request),
+    },
+  ));
+}
+
+export async function downloadPlayerInfo(sessionId: string): Promise<void> {
+  const response = await fetch(
+    `/api/session/${sessionId}/player-info.csv`,
+    {
+      headers: {
+        "X-Host-Token": sessionStorage.getItem("mezclar-host:" + sessionId) ?? "",
+      },
+    },
+  );
+
+  if (!response.ok) {
+    let message = "Unable to download player information.";
+    try {
+      const data = await response.json();
+      if (typeof data.detail === "string") {
+        message = data.detail;
+      }
+    } catch {
+      // Keep the default error message.
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = `mezclar-${sessionId}-player-info.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  URL.revokeObjectURL(url);
+}
 export async function reportSubmission(code: string, reporterId: string, authorId: string, round: number): Promise<ReportSubmissionResponse> {
   return apiResponse(await fetch(`/api/session/${code}/report`, {
     method: "POST",

@@ -113,39 +113,54 @@ class KeywordsGame:
         }
 
     @classmethod
-    def start(cls, players: dict[str, str]) -> KeywordsGame:
-        # Split players (ID -> name) into groups and give each a faker and a keyword.
+    def start(
+        cls,
+        players: dict[str, str],
+        group_size: int = MAX_GROUP_SIZE,
+    ) -> KeywordsGame:
+        # Split players (ID -> name) into balanced groups.
         player_ids = list(players)
 
         if len(player_ids) < MIN_PLAYERS:
             raise ValueError(f"Keywords needs at least {MIN_PLAYERS} players.")
 
-        """
-        Use the fewest groups that keep every group at or under the size limit.
-        Dealing players round-robin keeps sizes within one of each other, and every
-        group has at least three players whenever there are at least three players.
-        """
-        group_count = ceil(len(player_ids) / MAX_GROUP_SIZE)
+        if isinstance(group_size, bool) or not isinstance(group_size, int):
+            raise ValueError("Group size must be an integer.")
 
-        # Each group needs its own keyword.
+        if group_size < MIN_PLAYERS:
+            print(group_size)
+            raise ValueError(
+                f"Keywords groups must contain at least {MIN_PLAYERS} players."
+            )
+
+        if group_size > 60:
+            raise ValueError("Group size cannot exceed 60 players.")
+
+        # Use the target group size while ensuring every group has at least 3 players.
+        group_count = min(
+            ceil(len(player_ids) / group_size),
+            len(player_ids) // MIN_PLAYERS,
+        )
+
         if group_count > len(KEYWORDS):
             raise ValueError("There are not enough keywords for this many groups.")
 
         # Shuffle so groups are random rather than in join order.
         random.shuffle(player_ids)
-        # A different keyword per group, so overhearing another table doesn't help a faker.
+
+        # Each group gets a different keyword.
         keywords = random.sample(KEYWORDS, group_count)
 
-        # With only one group, everyone is already together, so skip gathering.
+        # With only one group, skip gathering.
         first_phase = ROLES if group_count == 1 else GATHERING
 
         groups = []
         for index in range(group_count):
-            # Every group_count-th player starting at index, i.e. dealing cards around a table.
             members = player_ids[index::group_count]
-            # Cycle through the colors; past 8 groups, colors repeat as "Red 2", "Blue 2", ...
+
             color = GROUP_COLORS[index % len(GROUP_COLORS)]
             repeat = index // len(GROUP_COLORS)
+
             groups.append(KeywordsGroup(
                 index=index,
                 color=color,

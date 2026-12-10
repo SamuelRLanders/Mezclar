@@ -58,3 +58,52 @@ def test_host_can_reset_and_restart_a_completed_game(client, game_id):
         assert player.receive_json()["game_started"] is False
     assert client.post(f"{url}/start", json=start).is_success
     assert client.get(url).json()["phase"] in {"answering", "playing"}
+
+
+@pytest.mark.parametrize("reset_route", ["return-to-lobby", "restart"])
+def test_reset_preserves_manual_groups_and_contact_export(client, reset_route):
+    created = client.post("/session", json={"settings": {
+        "gameId": "quiplash",
+        "rounds": 1,
+        "group_size": 3,
+        "group_assignment": "manual",
+        "allow_player_info_export": True,
+    }}).json()
+    url = f"/session/{created['session_id']}"
+    host_headers = {"X-Host-Token": created["host_token"]}
+    start = {"game_id": "quiplash", "minimum_players": 6, "maximum_players": 8}
+    for index in range(6):
+        player = {"player_id": f"p{index}", "name": f"Player {index}"}
+        if index == 0:
+            player.update(share_player_info=True, shared_name="Demo Contact", shared_email="demo@example.test")
+        assert client.post(f"{url}/join", json=player).is_success
+
+    initialized = client.post(f"{url}/groups/initialize", headers=host_headers)
+    assert initialized.is_success
+    groups = initialized.json()["groups"]
+    moved_player = groups[0][0]
+    assigned = client.patch(f"{url}/groups/assign", headers=host_headers, json={
+        "player_id": moved_player, "group_index": 1,
+    })
+    assert assigned.is_success
+    manual_groups = assigned.json()["groups"]
+    assert moved_player not in manual_groups[0] and moved_player in manual_groups[1]
+
+    assert client.post(f"{url}/start", json=start).is_success
+    if reset_route == "return-to-lobby":
+        assert client.post(f"{url}/advance-round", headers=host_headers).is_success
+    assert client.post(f"{url}/{reset_route}", headers=host_headers).is_success
+
+    lobby = client.get(url)
+    assert lobby.json()["draft_groups"] == manual_groups
+    assert "demo@example.test" not in lobby.text
+    assert client.get(f"{url}/player-info.csv").status_code == 403
+    csv = client.get(f"{url}/player-info.csv", headers=host_headers)
+    assert csv.is_success
+    assert csv.text.splitlines() == ["Contact Name,Email Address", "Demo Contact,demo@example.test"]
+
+    assert client.post(f"{url}/start", json=start).is_success
+    groups = client.get(url).json()["groups"]
+    assert [set(player["player_id"] for player in group["players"]) for group in groups] == [
+        set(group) for group in manual_groups
+    ]

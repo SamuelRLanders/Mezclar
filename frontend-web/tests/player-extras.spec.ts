@@ -18,7 +18,7 @@ async function mockGame(page: Page, gameId: "quiplash" | "keywords") {
     round_duration_seconds: null, round_deadline: null, game_paused: false,
     paused_remaining: null, phase: "answering", scores: { p1: 0 },
     round_results: [], event_log: [], leaderboard: [], submitted_count: 0,
-    eligible_count: players.length, submitted_player_ids: [],
+    eligible_count: players.length, submitted_player_ids: [], draft_groups: [],
   };
   const keywords: KeywordsPlayerView = {
     phase: "voting", game_finished: false, group_index: 0, group_color: "Red", group_label: "Red",

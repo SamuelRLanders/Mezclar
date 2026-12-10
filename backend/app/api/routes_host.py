@@ -11,6 +11,7 @@ from backend.app.models.schemas import (
     ModPlayerRequest,
     StartRoundTimerRequest,
     GameControlRequest,
+    MovePlayerGroupRequest
 )
 from fastapi import APIRouter, Depends, Header, HTTPException
 from hmac import compare_digest
@@ -27,6 +28,11 @@ from backend.app.websockets.connection_manager import (
     connection_manager,
 )
 from backend.app.websockets.handlers import broadcast_roster, send_player_prompt
+
+import csv
+import io
+
+from fastapi.responses import Response
 
 router = APIRouter()
 
@@ -181,6 +187,7 @@ def get_session_info(session_id: SessionCode) -> SessionResponse:
         event_log=session.event_log,
         leaderboard=session.get_leaderboard(),
         **session.response_progress(),
+        draft_groups=session.draft_groups,
     )
 
 @router.post("/session/{session_id}/start")
@@ -618,3 +625,185 @@ def get_reports(session_id: str, session: Session = Depends(require_host)) -> li
         if reporters
     ]
 
+
+@router.get("/session/{session_id}/reports", response_model=list[SubmissionReportResponse])
+def get_reports(session_id: str, session: Session = Depends(require_host)) -> list[SubmissionReportResponse]:
+    return [
+        SubmissionReportResponse(
+            round=round_number,
+            player_id=author_id,
+            reported=True,
+            report_count=len(reporters),
+            reporter_ids=sorted(reporters)
+        )
+        for (round_number, author_id), reporters in session.reports.items()
+        if reporters
+    ]
+
+
+@router.post("/session/{session_id}/groups/initialize")
+def initialize_groups(
+    session_id: str,
+    session: Session = Depends(require_host),
+) -> dict:
+    if session.game_started:
+        raise HTTPException(status_code=400, detail="The game has already started.")
+
+    if session.game_id not in (None, "quiplash"):
+        raise HTTPException(status_code=400, detail="This game does not support manual groups.")
+
+    if session.settings.get("group_assignment", "random") != "manual":
+        raise HTTPException(status_code=400, detail="Manual group assignment is not enabled.")
+
+    try:
+        if not session.draft_groups:
+            print("DEBUG group settings:", session.settings)
+            print("DEBUG player count:", len(session.players))
+            session.initialize_draft_groups()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"groups": session.draft_groups}
+
+
+@router.patch("/session/{session_id}/groups/assign")
+def assign_player_group(
+    session_id: str,
+    request: MovePlayerGroupRequest,
+    session: Session = Depends(require_host),
+) -> dict:
+    if session.game_started:
+        raise HTTPException(status_code=400, detail="The game has already started.")
+
+    if session.game_id not in (None, "quiplash"):
+        raise HTTPException(status_code=400, detail="This game does not support manual groups.")
+
+    if session.settings.get("group_assignment", "random") != "manual":
+        raise HTTPException(status_code=400, detail="Manual group assignment is not enabled.")
+
+    try:
+        groups = session.move_player_to_draft_group(
+            request.player_id,
+            request.group_index,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"groups": groups}
+
+@router.get("/session/{session_id}/player-info.csv")
+def export_player_info(
+    session_id: str,
+    session: Session = Depends(require_host),
+) -> Response:
+    if not session.settings.get("allow_player_info_export", False):
+        raise HTTPException(
+            status_code=403,
+            detail="Contact information sharing is not enabled for this session.",
+        )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    writer.writerow(["Contact Name", "Email Address"])
+
+    for player in session.players.values():
+        if player.shared_name and player.shared_email:
+            writer.writerow([
+                player.shared_name,
+                player.shared_email,
+            ])
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="mezclar-{session_id}-player-info.csv"'
+            )
+        },
+    )
+
+
+@router.post("/session/{session_id}/groups/initialize")
+def initialize_groups(
+    session_id: str,
+    session: Session = Depends(require_host),
+) -> dict:
+    if session.game_started:
+        raise HTTPException(status_code=400, detail="The game has already started.")
+
+    if session.game_id not in (None, "quiplash"):
+        raise HTTPException(status_code=400, detail="This game does not support manual groups.")
+
+    if session.settings.get("group_assignment", "random") != "manual":
+        raise HTTPException(status_code=400, detail="Manual group assignment is not enabled.")
+
+    try:
+        if not session.draft_groups:
+            print("DEBUG group settings:", session.settings)
+            print("DEBUG player count:", len(session.players))
+            session.initialize_draft_groups()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"groups": session.draft_groups}
+
+
+@router.patch("/session/{session_id}/groups/assign")
+def assign_player_group(
+    session_id: str,
+    request: MovePlayerGroupRequest,
+    session: Session = Depends(require_host),
+) -> dict:
+    if session.game_started:
+        raise HTTPException(status_code=400, detail="The game has already started.")
+
+    if session.game_id not in (None, "quiplash"):
+        raise HTTPException(status_code=400, detail="This game does not support manual groups.")
+
+    if session.settings.get("group_assignment", "random") != "manual":
+        raise HTTPException(status_code=400, detail="Manual group assignment is not enabled.")
+
+    try:
+        groups = session.move_player_to_draft_group(
+            request.player_id,
+            request.group_index,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"groups": groups}
+
+@router.get("/session/{session_id}/player-info.csv")
+def export_player_info(
+    session_id: str,
+    session: Session = Depends(require_host),
+) -> Response:
+    if not session.settings.get("allow_player_info_export", False):
+        raise HTTPException(
+            status_code=403,
+            detail="Contact information sharing is not enabled for this session.",
+        )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    writer.writerow(["Contact Name", "Email Address"])
+
+    for player in session.players.values():
+        if player.shared_name and player.shared_email:
+            writer.writerow([
+                player.shared_name,
+                player.shared_email,
+            ])
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="mezclar-{session_id}-player-info.csv"'
+            )
+        },
+    )

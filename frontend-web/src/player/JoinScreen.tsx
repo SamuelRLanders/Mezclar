@@ -24,6 +24,10 @@ export default function JoinScreen() {
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
 
+  const [sharePlayerInfo, setSharePlayerInfo] = useState(false);
+  const [sharedName, setSharedName] = useState(""); 
+  const [sharedEmail, setSharedEmail] = useState("");
+
   const storedPlayerId = code ? sessionStorage.getItem("mezclar-player:" + code) : null;
   const isReturningPlayer = !!session && session.players.some((player) => player.player_id === storedPlayerId);
   const lateJoinBlocked = !!session && session.game_started && !session.allow_late_join && !isReturningPlayer;
@@ -80,6 +84,11 @@ export default function JoinScreen() {
 
     if (!code || !session || isJoining || (!name.trim() && !session.auto_generate_names)) return;
 
+    if (sharePlayerInfo && (!sharedName.trim() || !sharedEmail.trim())) {
+      setError("Please enter your contact name and email address.");
+      return;
+    }
+
     setIsJoining(true);
     setError("");
 
@@ -98,6 +107,9 @@ export default function JoinScreen() {
             name: name.trim() || null,
             password: password.trim() || null,
             device_token: getDeviceToken(),
+            share_player_info: sharePlayerInfo,
+            shared_name: sharePlayerInfo ? sharedName.trim() : null,
+            shared_email: sharePlayerInfo ? sharedEmail.trim() : null,
           }),
         }
       );
@@ -266,6 +278,54 @@ export default function JoinScreen() {
                   />
               </div>
             </div>}
+
+            {session?.settings.allow_player_info_export && (
+            <div className="join__sharing">
+              <label className="join__label">
+                <input
+                  type="checkbox"
+                  checked={sharePlayerInfo}
+                  onChange={(event) => setSharePlayerInfo(event.target.checked)}
+                />
+                I agree to share my contact information with the host.
+              </label>
+
+              {sharePlayerInfo && (
+                <>
+                  <label className="join__label" htmlFor="shared-name">
+                    Contact name
+                  </label>
+                  <input
+                    id="shared-name"
+                    className="join__name"
+                    type="text"
+                    value={sharedName}
+                    onChange={(event) => setSharedName(event.target.value)}
+                    placeholder="Your name"
+                    maxLength={100}
+                    autoComplete="name"
+                    required
+                  />
+
+                  <label className="join__label" htmlFor="shared-email">
+                    Email address
+                  </label>
+                  <input
+                    id="shared-email"
+                    className="join__name"
+                    type="email"
+                    value={sharedEmail}
+                    onChange={(event) => setSharedEmail(event.target.value)}
+                    placeholder="you@example.com"
+                    maxLength={254}
+                    autoComplete="email"
+                    required
+                  />
+                </>
+              )}
+            </div>
+          )}
+
           {session?.auto_generate_names && <p>Names are generated automatically for this game.</p>}
 
           <button

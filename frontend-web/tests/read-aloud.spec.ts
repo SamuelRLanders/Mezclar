@@ -69,7 +69,7 @@ async function setup(page: Page, options = { enabled: true, unsupported: false, 
     answers: {}, groups: [{ group_index: 0, prompt: "Name a terrible superpower.", players, answers: {}, vote_counts: {} }],
     round_duration_seconds: null, round_deadline: null, game_paused: false,
     paused_remaining: null, phase: "answering", scores: {}, round_results: [],
-    event_log: [], leaderboard: [], submitted_count: 0, eligible_count: 2, submitted_player_ids: [],
+    event_log: [], leaderboard: [], submitted_count: 0, eligible_count: 2, submitted_player_ids: [], draft_groups: [],
   };
   const keywords: KeywordsPlayerView = {
     phase: "gathering", game_finished: false, group_index: 0, group_color: "Blue", group_label: "Blue",
