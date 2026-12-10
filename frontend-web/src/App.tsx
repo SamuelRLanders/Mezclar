@@ -8,6 +8,7 @@ import PlayerLobby from "./player/PlayerLobby";
 import GameLanding from "./player/GameLanding";
 import GameInSession from "./player/GameInSession";
 import HostGameView from "./host/HostGameView";
+import HostFeedback from "./host/HostFeedback";
 import KeywordsPlayer from "./player/keywords/KeywordsPlayer";
 import KeywordsHostView from "./host/keywords/KeywordsHostView";
 
@@ -23,6 +24,7 @@ export default function App() {
       <Route path="/host/new" element={<CreateGame />} />
       <Route path="/host/lobby/:code" element={<LobbyView />} />
       <Route path="/host/game/:code" element={<HostGameView />} />
+      <Route path="/host/feedback/:code" element={<HostFeedback />} />
       <Route path="/host/keywords/:code" element={<KeywordsHostView />} />
       <Route path="/host/lobby" element={<LobbyView />} />
       <Route path="/about" element={<About />} />

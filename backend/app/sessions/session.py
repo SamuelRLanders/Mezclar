@@ -13,6 +13,7 @@ from backend.app.naming.generator import generate_unique_name, validate_name
 from backend.app.sessions.player import Player
 from backend.app.games.quiplash.prompts import QUIPLASH_PROMPTS
 from backend.app.games.keywords.game import KeywordsGame
+from backend.app.models.schemas import GameFeedback
 
 MAX_EVENT_LOG = 100
 class DuplicateReportError(ValueError):
@@ -27,6 +28,8 @@ class Session:
         self.password = password
 
         self.players: dict[str, "Player"] = {}
+        # Host-managed lobby assignments are reused when a new game starts.
+        self.draft_groups: list[list[str]] = []
 
         options = self.settings.get("options", {})
         self.total_rounds: int = self.settings.get("rounds", 3)
@@ -40,6 +43,20 @@ class Session:
         self.game_id: str | None = None
         self.minimum_players: int | None = None
         self.maximum_players: int | None = None
+
+        # Recent events shown in the host's game log.
+        self.event_log: list[dict] = []
+        self._next_event_id: int = 1
+
+        # Players whose disconnect was logged, so their reconnect can be logged too.
+        self.disconnected_players: set[str] = set()
+
+        # Kicked players are banned by device token and by player ID; checked on every join.
+        self.banned_tokens: set[str] = set()
+        self.banned_player_ids: set[str] = set()
+        self._clear_game()
+
+    def _clear_game(self) -> None:
         self.game_started: bool = False
         # Gameplay state
         self.current_round: int = 0
@@ -76,6 +93,8 @@ class Session:
         self.paused_remaining: float | None = None
 
         self.phase: str = "lobby"
+        self.feedback: dict[str, GameFeedback] = {}
+        self.reports: dict[tuple[int, str], set[str]] = {}
 
         """
         Keywords game state: groups, roles, turns and votes. Set when a Keywords
@@ -83,18 +102,19 @@ class Session:
         """
         self.keywords: KeywordsGame | None = None
 
-        # Recent events shown in the host's game log.
-        self.event_log: list[dict] = []
-        self._next_event_id: int = 1
+    def reset_completed_game(self) -> None:
+        if self.phase != "finished":
+            raise ValueError("Only a completed game can return to the lobby.")
 
-        # Players whose disconnect was logged, so their reconnect can be logged too.
-        self.disconnected_players: set[str] = set()
+        self._reset_to_lobby()
+        self.event_log.clear()
 
-        # Kicked players are banned by device token and by player ID; checked on every join.
-        self.banned_tokens: set[str] = set()
-        self.banned_player_ids: set[str] = set()
-
-        self.reports: dict[tuple[int, str], set[str]] = {}
+    def _reset_to_lobby(self) -> None:
+        if self.round_timer_task is not None:
+            self.round_timer_task.cancel()
+        self._clear_game()
+        for player in self.players.values():
+            player.ready = False
 
     def log_event(self, event_type: str, message: str, player: Player | None = None) -> None:
         """Record something the host should see in the game log."""
@@ -147,6 +167,12 @@ class Session:
         name = self.assign_name(requested_name)
         player = Player(player_id, name, device_token)
         self.players[player_id] = player
+
+        # Keep an existing manual grouping updated when someone joins.
+        if self.draft_groups:
+            smallest_group = min(self.draft_groups, key=len)
+            smallest_group.append(player_id)
+
         return player
 
     def is_banned(self, player_id: str, device_token: str | None) -> bool:
@@ -158,9 +184,85 @@ class Session:
         if player_id in self.players:
             player = self.players.pop(player_id)
             self.remove_used_name(player.name)
+
         if player_id in self.waiting_players:
             self.waiting_players.remove(player_id)
+
         self.disconnected_players.discard(player_id)
+
+        # Remove the player from their lobby assignment.
+        for group in self.draft_groups:
+            if player_id in group:
+                group.remove(player_id)
+
+    def initialize_draft_groups(self) -> list[list[str]]:
+        """Create balanced lobby groups for manual assignment."""
+        player_ids = list(self.players.keys())
+        player_count = len(player_ids)
+
+        if player_count < 2:
+            raise ValueError("At least two players are needed to form groups.")
+
+        group_size = self.settings.get("group_size", 2)
+
+        if isinstance(group_size, bool) or not isinstance(group_size, int):
+            raise ValueError("Group size must be an integer.")
+
+        if not 2 <= group_size <= 60:
+            raise ValueError("Group size must be between 2 and 60.")
+
+        max_groups_by_players = player_count // 2
+        max_groups_by_prompts = len(QUIPLASH_PROMPTS) // self.total_rounds
+        preferred_group_count = ceil(player_count / group_size)
+
+        group_count = min(
+            preferred_group_count,
+            max_groups_by_players,
+            max_groups_by_prompts,
+        )
+
+        self.draft_groups = [[] for _ in range(group_count)]
+
+        random.shuffle(player_ids)
+
+        for index, player_id in enumerate(player_ids):
+            self.draft_groups[index % group_count].append(player_id)
+
+        return self.draft_groups
+
+
+    def move_player_to_draft_group(
+        self,
+        player_id: str,
+        group_index: int,
+    ) -> list[list[str]]:
+        """Move a player to another lobby group."""
+        if player_id not in self.players:
+            raise ValueError("Player not found.")
+
+        if not 0 <= group_index < len(self.draft_groups):
+            raise ValueError("Invalid group.")
+
+        source_group = next(
+            (group for group in self.draft_groups if player_id in group),
+            None,
+        )
+
+        if source_group is None:
+            raise ValueError("Player is not assigned to a group.")
+
+        target_group = self.draft_groups[group_index]
+
+        if source_group is target_group:
+            return self.draft_groups
+
+        if len(source_group) <= 2:
+            raise ValueError("Each group must have at least two players.")
+
+        source_group.remove(player_id)
+        target_group.append(player_id)
+
+        return self.draft_groups
 
     def get_player(self, player_id: str) -> Player | None:
         return self.players.get(player_id)
@@ -465,7 +567,8 @@ class Session:
         elif self.game_id == "keywords":
             # Snapshot each player's name; the game uses them to match typed votes.
             self.keywords = KeywordsGame.start(
-                {player_id: player.name for player_id, player in self.players.items()}
+                {player_id: player.name for player_id, player in self.players.items()},
+                group_size=self.settings.get("group_size", 5),
             )
             # Keywords has no rounds; each group moves through its own phases instead.
             self.phase = "playing"
@@ -603,15 +706,24 @@ class Session:
         if self.total_rounds > 5:
             raise ValueError("A maximum of five rounds is supported.")
 
-        # Calculate the maximum feasible number of groups.
+        # Use the host's preferred group size.
+        group_size = self.settings.get("group_size", 2)
+
+        if isinstance(group_size, bool) or not isinstance(group_size, int):
+            raise ValueError("Group size must be an integer.")
+
+        if not 2 <= group_size <= 60:
+            raise ValueError("Group size must be between 2 and 60.")
+
         max_groups_by_players = player_count // 2
         max_groups_by_prompts = len(QUIPLASH_PROMPTS) // self.total_rounds
+        preferred_group_count = ceil(player_count / group_size)
 
         if max_groups_by_prompts < 1:
             raise ValueError("Not enough unique prompts for the selected rounds.")
 
-        # Favor groups of two while respecting prompt availability.
         group_count = min(
+            preferred_group_count,
             max_groups_by_players,
             max_groups_by_prompts,
         )
@@ -619,7 +731,39 @@ class Session:
         groups_by_round: dict[int, list[list[str]]] = {}
         previous_pairings: dict[tuple[str, str], int] = {}
 
-        for round_number in range(1, self.total_rounds + 1):
+        # Use the host's assignments for the first round when manual grouping is enabled.
+        start_round = 1
+
+        if self.settings.get("group_assignment", "random") == "manual":
+            manual_groups = [group.copy() for group in self.draft_groups]
+            assigned_players = [
+                player_id
+                for group in manual_groups
+                for player_id in group
+            ]
+
+            if (
+                len(manual_groups) != group_count
+                or any(len(group) < 2 for group in manual_groups)
+                or len(assigned_players) != player_count
+                or set(assigned_players) != set(player_ids)
+            ):
+                raise ValueError("Manual group assignments are invalid.")
+
+            groups_by_round[1] = manual_groups
+
+            # Record Round 1 pairings so later rounds avoid repeating them.
+            for group in manual_groups:
+                for i, player_a in enumerate(group):
+                    for player_b in group[i + 1:]:
+                        pairing = tuple(sorted((player_a, player_b)))
+                        previous_pairings[pairing] = (
+                            previous_pairings.get(pairing, 0) + 1
+                        )
+
+            start_round = 2
+
+        for round_number in range(start_round, self.total_rounds + 1):
             best_groups = None
             best_score = float("inf")
 
@@ -731,34 +875,9 @@ class Session:
     def is_reported(self, round_number: int, player_id: str) -> bool:
         return self.report_count(round_number, player_id) > 0
 
-    def restart_game(self):
+    def restart_game(self) -> None:
         if not self.game_started:
             raise ValueError("The game has not started.")
 
-        if self.round_timer_task is not None:
-            self.round_timer_task.cancel()
-            self.round_timer_task = None
-        self.round_duration_seconds = None
-        self.round_deadline = None
-        self.game_paused = False
-        self.paused_remaining = None
-
-        self.game_started = False
-        self.phase = "lobby"
-        self.current_round = 0
-        self.current_prompt = None
-        self.answers.clear()
-        self.submitted_players.clear()
-        self.waiting_players.clear()
-        self.round_groups = {}
-        self.group_answers = {}
-        self.group_votes = {}
-        self.group_prompts = {}
-        self.scores = {}
-        self.keywords = None
-        self.reports.clear()
-
-        for player in self.players.values():
-            player.ready = False
-
+        self._reset_to_lobby()
         self.log_event("game_restarted", "The host restarted the game.")

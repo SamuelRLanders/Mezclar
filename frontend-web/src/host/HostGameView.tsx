@@ -12,12 +12,15 @@ import {
   getReports,
   restartGame,
   type SubmissionReport,
+  downloadPlayerInfo,
 } from "../api/client";
 import "./HostGameView.css";
 import { GAMES } from "./games";
+import CompletedGameActions from "./CompletedGameActions";
 
 export default function HostGameView() {
   const { code } = useParams<{ code: string }>();
+  const navigate = useNavigate();
 
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [error, setError] = useState("");
@@ -36,11 +39,13 @@ export default function HostGameView() {
 
   const [kickError, setKickError] = useState("");
 
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(
     null,
   );
 
-  const navigate = useNavigate();
   const [reports, setReports] = useState<SubmissionReport[]>([]);
   const [isRestarting, setIsRestarting] = useState(false);
   const [restartError, setRestartError] = useState("");
@@ -59,6 +64,10 @@ export default function HostGameView() {
         const data = await getSession(code!);
 
         if (isMounted) {
+          if (!data.game_started) {
+            navigate(`/host/lobby/${code}`, { replace: true });
+            return;
+          }
           setSession(data);
           setError("");
         }
@@ -93,7 +102,13 @@ export default function HostGameView() {
     function connect() {
       websocket = new WebSocket(hostSocketUrl(code!));
       websocket.onopen = () => { void loadSession(); };
-      websocket.onmessage = () => { void loadSession(); };
+      websocket.onmessage = (event) => {
+        if (JSON.parse(event.data).type === "game_restarted") {
+          navigate(`/host/lobby/${code}`, { replace: true });
+        } else {
+          void loadSession();
+        }
+      };
       websocket.onclose = () => {
         if (isMounted) reconnectTimeout = window.setTimeout(connect, 1000);
       };
@@ -106,7 +121,7 @@ export default function HostGameView() {
       window.clearTimeout(reconnectTimeout);
       websocket.close();
     };
-  }, [code]);
+  }, [code, navigate]);
 
   async function handleAdvanceRound() {
     if (!code || !session || controlsBusy) {
@@ -189,6 +204,25 @@ export default function HostGameView() {
     }
   }
 
+  async function handleDownloadPlayerInfo() {
+    if (!code || isDownloading || !hasHostAccess) return;
+
+    setIsDownloading(true);
+    setDownloadError("");
+
+    try {
+      await downloadPlayerInfo(code);
+    } catch (error) {
+      setDownloadError(
+        error instanceof Error
+          ? error.message
+          : "Unable to download player information.",
+      );
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
   useEffect(() => {
     const deadline = session?.round_deadline;
 
@@ -230,7 +264,7 @@ export default function HostGameView() {
     setRestartError("");
     try {
       await restartGame(code);
-      navigate(`/host/lobby/${code}`);
+      navigate(`/host/lobby/${code}`, { replace: true });
     } catch (error) {
       setRestartError(error instanceof Error ? error.message : "Could not restart the game.");
     } finally {
@@ -339,9 +373,9 @@ export default function HostGameView() {
     <main className="host-game">
       <div className="host-game__inner">
         <header className="host-game__header">
-          <Link to={`/host/lobby/${code}`} className="host-game__back">
+          {!isFinished && <Link to={`/host/lobby/${code}`} className="host-game__back">
             <span aria-hidden="true">←</span> Back to lobby
-          </Link>
+          </Link>}
 
           <div className="host-game__brand">
             <span className="host-game__brand-mark" aria-hidden="true">
@@ -386,6 +420,7 @@ export default function HostGameView() {
               ? `${GAMES.find((game) => game.id === session?.game_id)?.name ?? session?.game_id} has ended. Review the final standings and round results below.`
               : "Keep an eye on the action, manage the timer, and move the game forward."}
           </p>
+          {isFinished && code && hasHostAccess && <CompletedGameActions code={code} />}
         </section>
 
         {loading && (
@@ -825,6 +860,36 @@ export default function HostGameView() {
                 </section>
               </>
             )}
+            
+            {session.settings.allow_player_info_export && (
+              <section className="host-game__panel">
+                <div className="host-game__section-heading">
+                  <div>
+                    <span className="host-game__eyebrow">PLAYER INFORMATION</span>
+                    <h2>Contact information</h2>
+                  </div>
+                </div>
+
+                <p className="host-game__description">
+                  Download contact details for players who chose to share them.
+                </p>
+
+                {downloadError && (
+                  <p className="host-game__error" role="alert">
+                    {downloadError}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  className="host-game__primary-button"
+                  onClick={handleDownloadPlayerInfo}
+                  disabled={isDownloading || !hasHostAccess}
+                >
+                  {isDownloading ? "Preparing CSV..." : "Download player information"}
+                </button>
+              </section>
+            )}
 
             <section className="host-game__panel">
               <div className="host-game__section-heading">
@@ -861,7 +926,7 @@ export default function HostGameView() {
                 <p className="host-game__empty">Nothing has happened yet.</p>
               )}
             </section>
-            {session.game_started && (
+            {session.game_started && !isFinished && (
               <section className="host-game__panel">
                 <div className="host-game__control-heading">
                   <span className="host-game__eyebrow">START OVER</span>

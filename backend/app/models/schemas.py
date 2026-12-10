@@ -21,6 +21,9 @@ class JoinSessionRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1)
     password: str | None = Field(default=None, min_length=1)
     device_token: str | None = Field(default=None, min_length=1, max_length=64)
+    share_player_info: StrictBool = False
+    shared_name: str | None = Field(default=None, min_length=1, max_length=100)
+    shared_email: str | None = Field(default=None, min_length=3, max_length=254)
 
 class JoinSessionResponse(BaseModel):
     player_id: str
@@ -91,6 +94,7 @@ class SessionResponse(BaseModel):
     submitted_count: int = 0
     eligible_count: int = 0
     submitted_player_ids: list[str] = Field(default_factory=list)
+    draft_groups: list[list[str]] = Field(default_factory=list)
 
 class CreateSessionResponse(SessionResponse):
     host_token: str
@@ -99,6 +103,12 @@ class StartGameRequest(BaseModel):
     game_id: str
     minimum_players: int
     maximum_players: int
+
+class GameFeedback(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    rating: int = Field(ge=1, le=5, strict=True)
+    comment: str = Field(default="", max_length=1000)
 
 class SubmitNameRequest(BaseModel):
     player_id: str
@@ -113,7 +123,14 @@ class CreateSessionRequest(BaseModel):
 
     
     @model_validator(mode="after")
-    def validate_rounds(self):
+    def validate_settings(self):
+        allow_player_info_export = self.settings.get(
+            "allow_player_info_export", False
+        )
+
+        if not isinstance(allow_player_info_export, bool):
+            raise ValueError("Player information export must be true or false.")
+
         rounds = self.settings.get("rounds", 3)
 
         if isinstance(rounds, bool) or not isinstance(rounds, int):
@@ -123,6 +140,31 @@ class CreateSessionRequest(BaseModel):
             raise ValueError("Rounds must be between 1 and 5.")
 
         self.settings["rounds"] = rounds
+
+        game_id = self.settings.get("gameId")
+
+        # Only these games currently support host-managed groups.
+        if game_id in ("quiplash", "keywords"):
+            group_size = self.settings.get("group_size", 5)
+            auto_grouping = self.settings.get("auto_grouping", True)
+            group_assignment = self.settings.get("group_assignment", "random")
+
+            if isinstance(group_size, bool) or not isinstance(group_size, int):
+                raise ValueError("Group size must be an integer.")
+
+            if not 2 <= group_size <= 60:
+                raise ValueError("Group size must be between 2 and 60.")
+
+            if not isinstance(auto_grouping, bool):
+                raise ValueError("Automatic grouping must be true or false.")
+
+            if group_assignment not in ("random", "manual"):
+                raise ValueError("Group assignment must be random or manual.")
+
+            self.settings["group_size"] = group_size
+            self.settings["auto_grouping"] = auto_grouping
+            self.settings["group_assignment"] = group_assignment
+
         return self
 
 
@@ -177,6 +219,11 @@ class SubmitVoteRequest(BaseModel):
     group_index: int
     answer_owner_id: str
 
+class MovePlayerGroupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    player_id: str = Field(min_length=1)
+    group_index: int = Field(ge=0)
 class SubmissionReportResponse(BaseModel):
     round: int
     player_id: str

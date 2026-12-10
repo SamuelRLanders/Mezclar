@@ -85,6 +85,7 @@ async def handle_join(
             "player_id": player.player_id,
             "name": player.name,
             "ready": player.ready,
+            "game_started": session.game_started,
             "game_id": session.settings.get("gameId"),
             "players": public_players(session),
         }

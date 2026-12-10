@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import {
   getKeywordsHostState,
+  getSession,
   hostSocketUrl,
   type KeywordsHostGroup,
   type KeywordsHostView as KeywordsHostData,
 } from "../../api/client";
+import CompletedGameActions from "../CompletedGameActions";
 // Reused for the group color classes (keywords--red, keywords--blue, ...).
 import "../../player/keywords/Keywords.css";
 import "./KeywordsHost.css";
@@ -28,6 +30,7 @@ const PHASE_LABELS: Record<KeywordsHostGroup["phase"], string> = {
  */
 export default function KeywordsHostView() {
   const { code } = useParams<{ code: string }>();
+  const navigate = useNavigate();
   const [game, setGame] = useState<KeywordsHostData | null>(null);
   const [error, setError] = useState("");
 
@@ -50,7 +53,13 @@ export default function KeywordsHostView() {
           setError("");
         }
       } catch (error) {
-        if (active) setError(error instanceof Error ? error.message : "Could not load the game.");
+        const session = await getSession(code!).catch(() => null);
+        if (!active) return;
+        if (session?.phase === "lobby") {
+          navigate(`/host/lobby/${code}`, { replace: true });
+        } else {
+          setError(error instanceof Error ? error.message : "Could not load the game.");
+        }
       }
     }
 
@@ -58,7 +67,13 @@ export default function KeywordsHostView() {
     function connect() {
       websocket = new WebSocket(hostSocketUrl(code!));
       websocket.onopen = () => void reload();
-      websocket.onmessage = () => void reload();
+      websocket.onmessage = (event) => {
+        if (JSON.parse(event.data).type === "game_restarted") {
+          navigate(`/host/lobby/${code}`, { replace: true });
+        } else {
+          void reload();
+        }
+      };
       websocket.onclose = () => {
         if (active) reconnectTimeout = window.setTimeout(connect, 1000);
       };
@@ -72,7 +87,7 @@ export default function KeywordsHostView() {
       window.clearTimeout(reconnectTimeout);
       websocket.close();
     };
-  }, [code]);
+  }, [code, navigate]);
 
   const singleGroup = game?.groups.length === 1;
   const playerCount = game?.groups.reduce((total, group) => total + group.members.length, 0) ?? 0;
@@ -95,6 +110,7 @@ export default function KeywordsHostView() {
 
       {error && <p role="alert" className="keywords-host__error">{error}</p>}
       {!game && !error && <p>Loading game...</p>}
+      {code && game?.finished && <CompletedGameActions code={code} />}
 
       {/* One card per group, listing its players (US 60 AC2) and their progress. */}
       {game && (

@@ -9,6 +9,11 @@ import {
   submitVote,
 } from "../api/client";
 import QuipInput from "./QuipInput";
+import ReadAloud from "./ReadAloud";
+import GameRulesToggle from "./GameRulesToggle";
+import GroupDetails, { type GroupMember } from "./GroupDetails";
+import WordScramble from "./WordScramble";
+import FeedbackForm from "./FeedbackForm";
 import "./GameLanding.css";
 import { GAMES } from "../host/games";
 
@@ -31,6 +36,7 @@ export default function GameLanding() {
   const [connectionAttempt, setConnectionAttempt] = useState(0);
 
   const [session, setSession] = useState<SessionResponse | null>(null);
+  const [roster, setRoster] = useState<GroupMember[]>();
   const [playerPrompt, setPlayerPrompt] = useState<{
     round: number;
     prompt: string;
@@ -59,6 +65,7 @@ export default function GameLanding() {
   const [reportedKeys, setReportedKeys] = useState<Set<string>>(new Set());
   const [reportingKey, setReportingKey] = useState<string | null>(null);
   const [reportErrors, setReportErrors] = useState<Record<string, string>>({});
+  const [submittedRound, setSubmittedRound] = useState<number | null>(null);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -74,14 +81,21 @@ export default function GameLanding() {
     }
 
     getSession(sessionId)
-      .then((data) => { setSession(data); setError(""); })
+      .then((data) => {
+        if (!data.game_started) {
+          navigate(`/player/${sessionId}`, { replace: true });
+          return;
+        }
+        setSession(data);
+        setError("");
+      })
       .catch((error: unknown) => {
         setError(
           error instanceof Error ? error.message : "Could not load the game.",
         );
       })
       .finally(() => setLoading(false));
-  }, [sessionId, connectionAttempt]);
+  }, [sessionId, connectionAttempt, navigate]);
 
   useEffect(() => {
     if (!sessionId || !playerId) {
@@ -105,6 +119,11 @@ export default function GameLanding() {
       try {
         const message = JSON.parse(event.data);
 
+        if (message.type === "game_restarted") {
+          navigate(`/player/${sessionId}`, { replace: true });
+          return;
+        }
+
         if (message.type === "kicked") {
           leaveGame();
           return;
@@ -123,6 +142,10 @@ export default function GameLanding() {
             },
           });
           return;
+        }
+
+        if (message.type === "connected" || message.type === "players_updated") {
+          setRoster(message.players);
         }
 
         if (message.type === "player_prompt") {
@@ -309,6 +332,10 @@ export default function GameLanding() {
   const isFinished = session?.phase === "finished";
   const isVoting = session?.phase === "voting";
   const isAnswering = session?.phase === "answering";
+  const playerGroup = session?.groups.find((group) =>
+    group.players.some((player) => player.player_id === playerId),
+  );
+  const waitingForGroup = session?.game_id === "quiplash" && !isFinished && !playerGroup;
 
   const prompt =
     playerPrompt && playerPrompt.round === session?.current_round
@@ -318,6 +345,37 @@ export default function GameLanding() {
   const standings = Object.entries(session?.scores ?? {}).sort(
     ([, scoreA], [, scoreB]) => scoreB - scoreA,
   );
+
+  const responseReceived = submittedRound === session?.current_round
+    || !!(playerId && session?.submitted_player_ids.includes(playerId));
+  let readAloudText = "Waiting for the game to begin.";
+  if (loading) {
+    readAloudText = "Loading your game. Please wait.";
+  } else if (error) {
+    readAloudText = error;
+  } else if (waitingForGroup) {
+    readAloudText = "Waiting for a group assignment.";
+  } else if (isFinished) {
+    readAloudText = "Game over! Review the leaderboard and round recap for the final results.";
+  } else if (isAnswering && session) {
+    const instruction = session.game_paused
+      ? "The game is paused. Wait for the host to resume."
+      : responseReceived
+        ? "Response received. Wait for the other players to finish."
+        : secondsRemaining === 0
+          ? "Time is up. Wait for voting to begin."
+          : "Type your funniest answer, up to 200 characters, then select Submit quip.";
+    readAloudText = `Round ${session.current_round}. ${prompt || "Waiting for your prompt."} ${instruction}`;
+  } else if (isVoting && session) {
+    readAloudText = voteSubmitted
+      ? "Votes locked in! Wait for the other players to finish voting."
+      : voting?.round === session.current_round
+        ? "Choose one answer for every prompt, then select Lock in my votes. "
+          + voting.groups.map((group) => `${group.prompt} ` + group.answers.map((answer, index) =>
+            `Option ${String.fromCharCode(65 + index)}: ${answer.answer}.`,
+          ).join(" ")).join(" ")
+        : "Voting is about to begin. Your answer choices will appear shortly.";
+  }
 
   return (
     <main className="game">
@@ -346,6 +404,12 @@ export default function GameLanding() {
           )}
         </header>
 
+        <ReadAloud
+          text={readAloudText}
+          contentKey={`${sessionId}:${playerId}:${session?.current_round}:${session?.phase}`}
+        />
+        {session && <GameRulesToggle gameId={session.game_id} />}
+
         {loading && (
           <section className="game__message-card">
             <span className="game__eyebrow">GETTING THINGS READY</span>
@@ -367,11 +431,22 @@ export default function GameLanding() {
 
         {!loading && !error && session && (
           <>
+            {!isFinished && playerGroup && (
+              <GroupDetails
+                groupIndex={playerGroup.group_index}
+                members={playerGroup.players.map((player) => ({
+                  player_id: player.player_id,
+                  name: player.hidden ? "Hidden player" : player.name,
+                }))}
+                roster={roster}
+              />
+            )}
+            {waitingForGroup && <p role="status">Waiting for a group assignment.</p>}
               {session.game_paused && <p role="status">Paused</p>}
               {isVoting && playerId && session.submitted_player_ids.includes(playerId) && (
                 <p role="status">Response received</p>
               )}
-            {isAnswering && (
+            {isAnswering && !waitingForGroup && (
               <section className="game__play">
                 <div className="game__intro">
                   <span className="game__eyebrow">YOUR MOMENT TO SHINE</span>
@@ -429,7 +504,9 @@ export default function GameLanding() {
                       acceptedAnswer={session.submitted_player_ids.includes(playerId)
                         ? session.groups.find((group) => Object.hasOwn(group.answers, playerId))?.answers[playerId]
                         : undefined}
+                      onSubmitted={() => setSubmittedRound(session.current_round)}
                     />
+                    {responseReceived && <WordScramble key={session.current_round} />}
                   </div>
                 )}
 
@@ -439,7 +516,7 @@ export default function GameLanding() {
               </section>
             )}
 
-            {isVoting && (
+            {isVoting && !waitingForGroup && (
               <section className="game__play">
                 <div className="game__intro">
                   <span className="game__eyebrow">THE CROWD DECIDES</span>
@@ -645,6 +722,8 @@ export default function GameLanding() {
                     finished.
                   </p>
                 </div>
+
+                {sessionId && playerId && <FeedbackForm code={sessionId} playerId={playerId} />}
 
                 <section className="game__leaderboard">
                   <div className="game__section-heading">
